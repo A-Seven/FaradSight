@@ -4,9 +4,7 @@
 
 ## 启动
 
-**Windows 双击 `start.py`**（会开控制台并自动打开浏览器），或双击 `NyquistPad.lnk`。
-
-> `.bat` 已删除：这台机器上 Windows 会把它当作可执行脚本，弹“无法验证发布者”。`.py` 和 `.lnk` 都不会。
+**Windows 双击 `start.py`**（会开一个控制台窗口，约 1 秒后自动打开浏览器）。
 
 也可以在终端：
 
@@ -17,6 +15,8 @@ python start.py --no-open  # 只起服务，不开浏览器
 ```
 
 bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 3000`，效果一样（少了自动选端口和打开浏览器）。
+
+`start.bat` 是等价的批处理版本；部分 Windows 会在启动时弹一次“无法验证发布者”（对 .bat 的附件检查），点“运行”即可。
 
 不要双击 `index.html`：ES modules 在 `file://` 下会被 CORS 拦掉，必须走 http。
 
