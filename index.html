@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NyquistPad — 等效电路 → Nyquist</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◠</span>
+    <b>NyquistPad</b>
+    <span class="tag">等效电路 → Nyquist</span>
+  </div>
+  <div class="actions">
+    <button id="btn-data" class="btn ghost">导入实测数据</button>
+    <button id="btn-save" class="btn ghost">保存 JSON</button>
+    <button id="btn-open" class="btn ghost">打开 JSON</button>
+    <button id="btn-reset" class="btn ghost">重置模板</button>
+  </div>
+  <input type="file" id="file-data" accept=".z,.txt,.csv,.dat" hidden>
+  <input type="file" id="file-json" accept=".json" hidden>
+</header>
+
+<main class="layout">
+  <section class="panel chart">
+    <div class="panel-head">
+      <h2>Nyquist</h2>
+      <div class="panel-tools">
+        <div class="sweep">
+          <label>f 高 <input id="fHigh" value="1e6"></label>
+          <label>f 低 <input id="fLow" value="1e-1"></label>
+          <label>点/decade <input id="ppd" value="10"></label>
+        </div>
+        <button id="btn-zoom-out" class="btn small" title="缩小">－</button>
+        <button id="btn-zoom-in" class="btn small" title="放大">＋</button>
+        <button id="btn-zoom-reset" class="btn small" title="重置缩放（图内双击同样有效）">⟲ 复位</button>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+      <div id="tip" class="tip"></div>
+      <div id="legend" class="legend"></div>
+      <div class="chart-hint">拖动框选放大 · 滚轮缩放 · 双击复位</div>
+    </div>
+  </section>
+
+  <section class="panel circuit">
+    <div class="panel-head">
+      <h2>等效电路</h2>
+      <div class="panel-tools">
+        <button id="btn-add" class="btn small">＋ 元件</button>
+      </div>
+    </div>
+    <div id="circuit-host" class="circuit-host"></div>
+    <div id="issues" class="issues"></div>
+  </section>
+
+  <aside class="panel side">
+    <div id="side-body" class="side-body"></div>
+  </aside>
+</main>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# 临时文件 / 截图
+tmp/
+*.png
+!docs/**/*.png
+
+# 机器相关的启动快捷方式（内含绝对路径）
+*.lnk
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+*.pyc
+
+# 个人实测数据（放在 案例/ 本地用，不入库）
+案例/
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
