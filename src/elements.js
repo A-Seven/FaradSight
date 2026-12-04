@@ -81,6 +81,13 @@ export const TYPES = {
       return scale(div(c(1, 0), d), p.R);
     },
   },
+  W: {
+    label: 'W',
+    cn: 'Warburg（半无限）',
+    params: [{ key: 'S', label: 'σ', unit: 'Ω·s^-0.5', def: 350, min: 0 }],
+    formula: 'Z = σ(1−j)/√ω',
+    z: (p, w) => scale(c(1, -1), p.S / Math.sqrt(Math.max(w, 1e-300))),
+  },
 };
 
 export const TYPE_KEYS = Object.keys(TYPES);

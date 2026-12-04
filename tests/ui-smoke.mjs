@@ -113,7 +113,7 @@ function all(root, pred, out = []) {
   return out;
 }
 
-test('app 启动：默认模板画成 6 个元件、2 个并联组，Nyquist 有绘制', async () => {
+test('app 启动：默认模板画成 4 个元件、1 个并联组，Nyquist 有绘制', async () => {
   host('chart').parentElement = new El('div');
   await import('../src/app.js');
   await new Promise((r) => setTimeout(r, 30));
@@ -123,7 +123,7 @@ test('app 启动：默认模板画成 6 个元件、2 个并联组，Nyquist 有
   const svg = host('circuit-host').querySelector('svg');
   assert.ok(svg, '应渲染出 SVG');
   const elems = all(svg, (c) => c.attrs['data-id'] && c.tagName === 'G');
-  assert.equal(elems.length, 6, '默认模板应有 6 个元件');
+  assert.equal(elems.length, 4, '默认模板应有 4 个元件');
 
   const calls = host('chart')._ctx.stats.calls;
   assert.ok(calls > 50, '图表应发生绘制调用，实际 ' + calls);
@@ -159,7 +159,7 @@ test('app 启动：默认模板画成 6 个元件、2 个并联组，Nyquist 有
   par.dispatch('click');
   const svg2 = host('circuit-host').querySelector('svg');
   const elems2 = all(svg2, (c) => c.attrs['data-id'] && c.tagName === 'G');
-  assert.equal(elems2.length, 7, '并联插入后应有 7 个元件');
+  assert.equal(elems2.length, 5, '并联插入后应有 5 个元件');
 
   // 框选放大 → 复位按钮进入 active；点复位后恢复
   const zoomBtn = host('btn-zoom-reset');

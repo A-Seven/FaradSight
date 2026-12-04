@@ -31,7 +31,7 @@ const POINTS = [
 ];
 
 const W = 800 - 62 - 24;
-const H = 600 - 16 - 48;
+const H = 600 - 28 - 48;
 
 function wheel(canvas, dy, mode) {
   canvas.dispatch('wheel', { deltaY: dy, deltaMode: mode || 0, clientX: 400, clientY: 300, preventDefault() {} });

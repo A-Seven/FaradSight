@@ -57,8 +57,8 @@ html, body {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 600px;
-  grid-template-rows: minmax(210px, 40%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(540px, 38vw, 640px);
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     "chart circuit"
     "chart side";
@@ -97,15 +97,16 @@ html, body {
 .circuit-host {
   flex: 1;
   min-height: 0;
+  max-height: 46vh;
   overflow: hidden;
-  padding: 4px 6px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.circuit-host svg { display: block; width: 100%; height: 100%; }
+.circuit-host svg { display: block; width: 100%; height: auto; max-height: 100%; }
 .circuit-svg .el-name { font: 600 12px system-ui, "Microsoft YaHei", sans-serif; fill: #0f172a; pointer-events: none; }
-.circuit-svg .el-sum { font: 10px system-ui, "Microsoft YaHei", sans-serif; fill: #64748b; pointer-events: none; }
+.circuit-svg .el-sum { font: 9.5px system-ui, "Microsoft YaHei", sans-serif; fill: #64748b; pointer-events: none; }
 .circuit-svg .elem { cursor: pointer; }
 .circuit-svg .elem:hover rect { stroke: var(--accent); }
 
@@ -185,12 +186,18 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
 }
 .legend {
   position: absolute;
-  right: 12px;
-  top: 10px;
+  right: 34px;
+  top: 38px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px 14px;
+  max-width: calc(100% - 160px);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   font-size: 11.5px;
   color: var(--muted);
   pointer-events: none;
@@ -220,21 +227,13 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
   pointer-events: none;
 }
 
-@media (max-width: 1400px) {
-  .layout { grid-template-columns: minmax(0, 1fr) 520px; }
-}
-
-@media (max-width: 1180px) {
-  .layout { grid-template-columns: minmax(0, 1fr) 440px; }
-}
-
-@media (max-width: 1020px) {
+@media (max-width: 1200px) {
   .layout {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
     grid-template-areas: "chart" "circuit" "side";
     height: auto;
   }
-  .chart { height: 58vh; }
-  .circuit { height: 300px; }
+  .chart { height: 62vh; }
+  .circuit-host { max-height: none; }
 }

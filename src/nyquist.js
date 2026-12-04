@@ -27,14 +27,17 @@ function niceTicks(min, max, count) {
 
 export function createChart(canvas, tip, opts) {
   const ctx = canvas.getContext('2d');
-  const M = { l: 62, r: 24, t: 16, b: 48 };
+  const M = { l: 62, r: 24, t: 28, b: 48 };
   const onZoom = opts && opts.onZoomChange ? opts.onZoomChange : function () {};
 
   let sim = [];
   let overlay = null;
   let screen = [];
+  let screenOv = [];
   let view = null;
+  let aspect = 'equal';
   let drag = null;
+  let pan = null; // 中键平移：{ x, y, v }
   let geo = { w: 0, h: 0, W: 1, H: 1, ox: 0, oy: 0 };
 
   function dataPoints() {
@@ -105,8 +108,28 @@ export function createChart(canvas, tip, opts) {
     };
   }
 
+  // 铺满模式：两轴独立缩放，横向不留白（形状不再 1:1）
+  function fillView(all, W, H) {
+    const b = autoBounds(all);
+    if (!b) return null;
+    const dx = b.x1 - b.x0;
+    const dy = b.y1 - b.y0;
+    const pad = 0.04;
+    return {
+      x0: b.x0 - pad * dx,
+      x1: b.x1 + pad * dx,
+      y0: b.y0 - pad * dy,
+      y1: b.y1 + pad * dy,
+    };
+  }
+
+  function fixedView(all) {
+    if (view) return aspect === 'fill' ? view : fit(view, geo.W, geo.H);
+    return aspect === 'fill' ? fillView(all, geo.W, geo.H) : anchoredView(all, geo.W, geo.H);
+  }
+
   function currentView(all) {
-    return view ? fit(view, geo.W, geo.H) : anchoredView(all, geo.W, geo.H);
+    return fixedView(all);
   }
 
   function minSpan(auto) {
@@ -115,7 +138,7 @@ export function createChart(canvas, tip, opts) {
   }
   function maxSpan(auto) {
     if (!auto) return Infinity;
-    return Math.max(auto.x1 - auto.x0, auto.y1 - auto.y0) * 20;
+    return Math.max(auto.x1 - auto.x0, auto.y1 - auto.y0) * 4;
   }
 
   function draw() {
@@ -134,6 +157,7 @@ export function createChart(canvas, tip, opts) {
     const H = cssH - M.t - M.b;
     geo = { w: cssW, h: cssH, W, H, ox: M.l, oy: M.t };
     screen = [];
+    screenOv = [];
 
     const all = dataPoints();
     if (!all.length || W < 40 || H < 40) {
@@ -145,45 +169,87 @@ export function createChart(canvas, tip, opts) {
     }
 
     const auto = autoBounds(all);
-    const v = view ? fit(view, W, H) : anchoredView(all, W, H);
-    const s = W / (v.x1 - v.x0);
-    const X = (val) => M.l + (val - v.x0) * s;
-    const Y = (val) => M.t + H - (val - v.y0) * s;
+    const v = view
+      ? (aspect === 'fill' ? view : fit(view, W, H))
+      : (aspect === 'fill' ? fillView(all, W, H) : anchoredView(all, W, H));
+    const sx = W / (v.x1 - v.x0);
+    const sy = H / (v.y1 - v.y0);
+    const X = (val) => M.l + (val - v.x0) * sx;
+    const Y = (val) => M.t + H - (val - v.y0) * sy;
 
     const xt = niceTicks(v.x0, v.x1, 6);
     const yt = niceTicks(v.y0, v.y1, 6);
 
-    ctx.font = '11px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    // 网格：淡色打底
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
     for (const t of xt) {
       const x = X(t);
-      ctx.strokeStyle = '#eef2f7';
       ctx.beginPath();
       ctx.moveTo(x, M.t);
       ctx.lineTo(x, M.t + H);
       ctx.stroke();
-      ctx.fillStyle = '#64748b';
+    }
+    for (const t of yt) {
+      const y = Y(t);
+      ctx.beginPath();
+      ctx.moveTo(M.l, y);
+      ctx.lineTo(M.l + W, y);
+      ctx.stroke();
+    }
+
+    // 零轴：Z′ = 0 与 −Z″ = 0，比网格重一档
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    if (v.x0 < 0 && v.x1 > 0) {
+      const zx = X(0);
+      ctx.beginPath();
+      ctx.moveTo(zx, M.t);
+      ctx.lineTo(zx, M.t + H);
+      ctx.stroke();
+    }
+    if (v.y0 < 0 && v.y1 > 0) {
+      const zy = Y(0);
+      ctx.beginPath();
+      ctx.moveTo(M.l, zy);
+      ctx.lineTo(M.l + W, zy);
+      ctx.stroke();
+    }
+
+    // 刻度：短线 + 数字
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = '#475569';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const t of xt) {
+      const x = X(t);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, M.t + H);
+      ctx.lineTo(x, M.t + H + 4);
+      ctx.stroke();
       ctx.fillText(fmtTick(t, xt.length > 1 ? xt[1] - xt[0] : 1), x, M.t + H + 14);
     }
     ctx.textAlign = 'right';
     for (const t of yt) {
       const y = Y(t);
-      ctx.strokeStyle = '#eef2f7';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(M.l, y);
-      ctx.lineTo(M.l + W, y);
+      ctx.moveTo(M.l - 4, y);
+      ctx.lineTo(M.l, y);
       ctx.stroke();
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(fmtTick(t, yt.length > 1 ? yt[1] - yt[0] : 1), M.l - 10, y);
+      ctx.fillText(fmtTick(t, yt.length > 1 ? yt[1] - yt[0] : 1), M.l - 9, y);
     }
 
-    ctx.strokeStyle = '#cbd5e1';
+    // 外框：坐标轴本体
+    ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 1;
     ctx.strokeRect(M.l, M.t, W, H);
 
-    ctx.fillStyle = '#334155';
-    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '12.5px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText("Z′ (Ω)", M.l + W / 2, cssH - 8);
@@ -193,11 +259,18 @@ export function createChart(canvas, tip, opts) {
     ctx.fillText('−Z″ (Ω)', 0, 0);
     ctx.restore();
 
+    // 数据层只画在坐标框内：缩放后超出的曲线会把刻度、轴标题压住
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(M.l, M.t, W, H);
+    ctx.clip();
+
     if (overlay && overlay.length) {
       for (const p of overlay) {
         if (!Number.isFinite(p.zr) || !Number.isFinite(p.zi)) continue;
         const px = X(p.zr), py = Y(-p.zi);
         if (px < M.l - 40 || px > M.l + W + 40 || py < M.t - 40 || py > M.t + H + 40) continue;
+        screenOv.push({ x: px, y: py, p, kind: 'ov' });
         ctx.beginPath();
         ctx.arc(px, py, 2.6, 0, Math.PI * 2);
         ctx.fillStyle = '#ea580c';
@@ -240,13 +313,22 @@ export function createChart(canvas, tip, opts) {
       ctx.strokeRect(dx, dy, dw, dh);
       ctx.restore();
     }
+
+    ctx.restore();
   }
 
   function nearest(mx, my) {
+    // 只在绘图区内命中数据点：裁剪后框外的点不可见，也不该弹提示
+    if (mx < M.l || mx > M.l + geo.W || my < M.t || my > M.t + geo.H) return null;
     let best = null, bd = 16 * 16;
+    // 模拟曲线和实测点都能命中；实测点更贴着光标时优先（同距离也优先）
     for (const sp of screen) {
       const d = (sp.x - mx) * (sp.x - mx) + (sp.y - my) * (sp.y - my);
       if (d < bd) { bd = d; best = sp; }
+    }
+    for (const sp of screenOv) {
+      const d = (sp.x - mx) * (sp.x - mx) + (sp.y - my) * (sp.y - my);
+      if (d <= bd) { bd = d; best = sp; }
     }
     return best;
   }
@@ -260,9 +342,16 @@ export function createChart(canvas, tip, opts) {
     const p = sp.p;
     const fTxt = Number.isFinite(p.f) ? p.f.toPrecision(4) + ' Hz' : '—';
     tip.style.display = 'block';
-    tip.style.left = sp.x + 14 + 'px';
-    tip.style.top = sp.y - 10 + 'px';
     tip.textContent = 'f = ' + fTxt + ' ｜ Z′ = ' + p.zr.toPrecision(4) + ' ｜ −Z″ = ' + (-p.zi).toPrecision(4);
+    // 靠近右边/底边时翻到另一侧，提示框不越出画布
+    const cw = canvas.clientWidth || 0;
+    const ch = canvas.clientHeight || 0;
+    const tw = tip.offsetWidth || 0;
+    const th = tip.offsetHeight || 0;
+    const left = sp.x + 14 + tw > cw - 6 ? sp.x - 14 - tw : sp.x + 14;
+    const top = sp.y + th > ch - 6 ? sp.y - th - 6 : sp.y - 10;
+    tip.style.left = Math.max(4, left) + 'px';
+    tip.style.top = Math.max(4, top) + 'px';
   }
 
   function zoomRect(d) {
@@ -271,21 +360,22 @@ export function createChart(canvas, tip, opts) {
     const auto = autoBounds(all);
     const v0 = currentView(all);
     const s0 = geo.W / (v0.x1 - v0.x0);
+    const sy0 = geo.H / (v0.y1 - v0.y0);
     const cxS = (d.x0 + d.x1) / 2;
     const cyS = (d.y0 + d.y1) / 2;
     const cx = v0.x0 + (cxS - M.l) / s0;
-    const cy = v0.y0 + (M.t + geo.H - cyS) / s0;
+    const cy = v0.y0 + (M.t + geo.H - cyS) / sy0;
     const dw = Math.abs(d.x1 - d.x0) / s0;
-    const dh = Math.abs(d.y1 - d.y0) / s0;
+    const dh = Math.abs(d.y1 - d.y0) / sy0;
     if (!(dw > 0) || !(dh > 0)) { draw(); return; }
-    let sNew = Math.min(geo.W / dw, geo.H / dh);
-    const spanX = Math.min(Math.max(geo.W / sNew, minSpan(auto)), maxSpan(auto));
-    sNew = geo.W / spanX;
+    const spanX = Math.min(Math.max(dw, minSpan(auto)), maxSpan(auto));
+    const ratioY = aspect === 'fill' ? dh / dw : geo.H / geo.W;
+    const spanY = spanX * ratioY;
     view = {
-      x0: cx - geo.W / sNew / 2,
-      x1: cx + geo.W / sNew / 2,
-      y0: cy - geo.H / sNew / 2,
-      y1: cy + geo.H / sNew / 2,
+      x0: cx - spanX / 2,
+      x1: cx + spanX / 2,
+      y0: cy - spanY / 2,
+      y1: cy + spanY / 2,
     };
     onZoom(true);
     draw();
@@ -298,41 +388,41 @@ export function createChart(canvas, tip, opts) {
     const v0 = currentView(all);
     const cx = (v0.x0 + v0.x1) / 2;
     const cy = (v0.y0 + v0.y1) / 2;
+    const ratioY = (v0.y1 - v0.y0) / (v0.x1 - v0.x0);
     const spanX = Math.min(Math.max((v0.x1 - v0.x0) * f, minSpan(auto)), maxSpan(auto));
-    const s = geo.W / spanX;
+    const spanY = spanX * ratioY;
     view = {
-      x0: cx - geo.W / s / 2,
-      x1: cx + geo.W / s / 2,
-      y0: cy - geo.H / s / 2,
-      y1: cy + geo.H / s / 2,
+      x0: cx - spanX / 2,
+      x1: cx + spanX / 2,
+      y0: cy - spanY / 2,
+      y1: cy + spanY / 2,
     };
     onZoom(true);
     draw();
   }
 
-  function wheelZoom(ev) {
+  function wheelZoom(ev, factor) {
     const all = dataPoints();
     if (!all.length) return;
     const auto = autoBounds(all);
     const v0 = currentView(all);
     const s0 = geo.W / (v0.x1 - v0.x0);
+    const sy0 = geo.H / (v0.y1 - v0.y0);
     const p = pos(ev);
     const cx = v0.x0 + (p.x - M.l) / s0;
-    const cy = v0.y0 + (M.t + geo.H - p.y) / s0;
-    const mode = Number(ev.deltaMode) || 0;
-    let raw = Number(ev.deltaY) || 0;
-    if (mode === 1) raw *= 16;
-    else if (mode === 2) raw *= 100;
-    const d = Math.max(-200, Math.min(200, raw));
-    let factor = Math.exp(d * 0.0008);
-    factor = factor > 1 ? Math.max(factor, 1.02) : Math.min(factor, 0.98);
+    const cy = v0.y0 + (M.t + geo.H - p.y) / sy0;
+    const ratioY = (v0.y1 - v0.y0) / (v0.x1 - v0.x0);
     const spanX = Math.min(Math.max((v0.x1 - v0.x0) * factor, minSpan(auto)), maxSpan(auto));
-    const s = geo.W / spanX;
+    const spanY = spanX * ratioY;
+    // 关键是“光标下的数据点不动”：按它在绘图区内的相对位置切分新视野，
+    // 而不是把光标点放到正中间（那样每滚一格内容都会往中心滑一点，看起来就是漂移）。
+    const fx = Math.min(1, Math.max(0, (p.x - M.l) / geo.W));
+    const fy = Math.min(1, Math.max(0, (p.y - M.t) / geo.H));
     view = {
-      x0: cx - geo.W / s / 2,
-      x1: cx + geo.W / s / 2,
-      y0: cy - geo.H / s / 2,
-      y1: cy + geo.H / s / 2,
+      x0: cx - fx * spanX,
+      x1: cx + (1 - fx) * spanX,
+      y0: cy - (1 - fy) * spanY,
+      y1: cy + fy * spanY,
     };
     onZoom(true);
     draw();
@@ -345,6 +435,17 @@ export function createChart(canvas, tip, opts) {
   }
 
   canvas.addEventListener('mousedown', (ev) => {
+    if (ev.button === 1) {
+      // 中键平移；preventDefault 顺便挡掉 Chrome/Edge 的中键自动滚动
+      if (ev.preventDefault) ev.preventDefault();
+      const all = dataPoints();
+      if (!all.length) return;
+      const v = currentView(all);
+      tip.style.display = 'none';
+      pan = { x: ev.clientX, y: ev.clientY, v: { x0: v.x0, x1: v.x1, y0: v.y0, y1: v.y1 } };
+      if (canvas.style) canvas.style.cursor = 'grabbing';
+      return;
+    }
     if (ev.button !== 0) return;
     const p = pos(ev);
     drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
@@ -353,6 +454,20 @@ export function createChart(canvas, tip, opts) {
 
   canvas.addEventListener('mousemove', (ev) => {
     const p = pos(ev);
+    if (pan) {
+      // 把鼠标位移换算成数据位移，视野按同样的量反向移动：图随光标走
+      const dx = (ev.clientX - pan.x) / geo.W * (pan.v.x1 - pan.v.x0);
+      const dy = (ev.clientY - pan.y) / geo.H * (pan.v.y1 - pan.v.y0);
+      view = {
+        x0: pan.v.x0 - dx,
+        x1: pan.v.x1 - dx,
+        y0: pan.v.y0 + dy,
+        y1: pan.v.y1 + dy,
+      };
+      onZoom(true);
+      draw();
+      return;
+    }
     if (drag) {
       drag.x1 = p.x;
       drag.y1 = p.y;
@@ -365,6 +480,11 @@ export function createChart(canvas, tip, opts) {
   });
 
   function endDrag() {
+    if (pan) {
+      pan = null;
+      if (canvas.style) canvas.style.cursor = '';
+      return;
+    }
     if (!drag) return;
     const d = drag;
     drag = null;
@@ -377,11 +497,23 @@ export function createChart(canvas, tip, opts) {
   canvas.addEventListener('mouseup', endDrag);
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('mouseup', endDrag);
   canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  // 松开中键后浏览器可能再发一次 auxclick，拦掉默认动作
+  canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.preventDefault) ev.preventDefault(); });
   canvas.addEventListener('dblclick', reset);
-  canvas.addEventListener('wheel', (ev) => {
+  // 与常见图表库一致的滚轮缩放：按方向取固定档位，滚动量只做微调
+  function onWheel(ev) {
     if (ev.preventDefault) ev.preventDefault();
-    wheelZoom(ev);
-  }, { passive: false });
+    const mode = Number(ev.deltaMode) || 0;
+    let raw = Number(ev.deltaY) || 0;
+    if (mode === 1) raw *= 16;
+    else if (mode === 2) raw *= 100;
+    if (!raw) return; // 横向滚动不缩放
+    const step = Math.min(0.3, Math.max(0.08, Math.abs(raw) * 0.0012));
+    wheelZoom(ev, raw > 0 ? 1 + step : 1 / (1 + step));
+  }
+  // 挂在卡片上，鼠标落在图注、提示文字上也一样能缩放
+  const wheelHost = canvas.parentElement && canvas.parentElement.addEventListener ? canvas.parentElement : canvas;
+  wheelHost.addEventListener('wheel', onWheel, { passive: false });
 
   return {
     setData(simData, overlayData) {
@@ -398,12 +530,19 @@ export function createChart(canvas, tip, opts) {
     getAutoView() {
       const all = dataPoints();
       if (!all.length) return null;
-      return anchoredView(all, geo.W, geo.H);
+      return aspect === 'fill' ? fillView(all, geo.W, geo.H) : anchoredView(all, geo.W, geo.H);
     },
+    setAspect(mode) {
+      aspect = mode === 'fill' ? 'fill' : 'equal';
+      view = null;
+      onZoom(false);
+      draw();
+    },
+    getAspect() { return aspect; },
     getSpan() {
       const all = dataPoints();
       if (!all.length) return null;
-      const v = view ? fit(view, geo.W, geo.H) : anchoredView(all, geo.W, geo.H);
+      const v = fixedView(all);
       return v.x1 - v.x0;
     },
   };

@@ -81,9 +81,9 @@ test('ZView 插入语义：串联后插 / 串联父级里并联包裹 / 并联�
   assert.equal(p1.children.length, 3, '并联父级里并联应在同一组加分支');
   assert.equal(p1.children[1], branch);
 
-  const r2 = root.children[2].children[0];
-  insertRelative(root, r2.id, 'series', 'after');
-  assert.equal(root.children[2].children[0].kind, 'series', '并联父级里串联应包成串联组');
+  const branchEl = p1.children[0];
+  insertRelative(root, branchEl.id, 'series', 'after');
+  assert.equal(p1.children[0].kind, 'series', '并联父级里串联应包成串联组');
 });
 
 test('删除后单子分组塌缩，校验不报错', () => {

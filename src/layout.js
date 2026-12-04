@@ -1,4 +1,4 @@
-export const ELEM_W = 112;
+export const ELEM_W = 128;
 export const ELEM_H = 42;
 export const H_GAP = 18;
 export const V_GAP = 14;

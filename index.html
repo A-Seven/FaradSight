@@ -14,7 +14,7 @@
     <span class="tag">等效电路 → Nyquist</span>
   </div>
   <div class="actions">
-    <button id="btn-data" class="btn ghost">导入实测数据</button>
+    <button id="btn-data" class="btn primary">导入实测数据</button>
     <button id="btn-save" class="btn ghost">保存 JSON</button>
     <button id="btn-open" class="btn ghost">打开 JSON</button>
     <button id="btn-reset" class="btn ghost">重置模板</button>
@@ -33,6 +33,7 @@
           <label>f 低 <input id="fLow" value="1e-1"></label>
           <label>点/decade <input id="ppd" value="10"></label>
         </div>
+        <button id="btn-aspect" class="btn small" title="等比例 1:1 / 铺满绘图区">1:1</button>
         <button id="btn-zoom-out" class="btn small" title="缩小">－</button>
         <button id="btn-zoom-in" class="btn small" title="放大">＋</button>
         <button id="btn-zoom-reset" class="btn small" title="重置缩放（图内双击同样有效）">⟲ 复位</button>
@@ -42,7 +43,7 @@
       <canvas id="chart"></canvas>
       <div id="tip" class="tip"></div>
       <div id="legend" class="legend"></div>
-      <div class="chart-hint">拖动框选放大 · 滚轮缩放 · 双击复位</div>
+      <div class="chart-hint">拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位</div>
     </div>
   </section>
 

@@ -168,17 +168,11 @@ export function defaultCircuit() {
       createElement(root, 'R', { R: 200 }),
       createElement(root, 'CPE', { T: 1e-6, P: 0.9 }),
     ]),
-    group('parallel', [
-      createElement(root, 'R', { R: 400 }),
-      createElement(root, 'CPE', { T: 1e-4, P: 0.85 }),
-    ]),
-    createElement(root, 'Wo', { R: 300, T: 0.2, P: 0.5 }),
+    createElement(root, 'W', { S: 350 }),
   );
   root.children[0].name = 'Rs';
   root.children[1].children[0].name = 'R1';
   root.children[1].children[1].name = 'CPE1';
-  root.children[2].children[0].name = 'R2';
-  root.children[2].children[1].name = 'CPE2';
-  root.children[3].name = 'Wo1';
+  root.children[2].name = 'W1';
   return root;
 }

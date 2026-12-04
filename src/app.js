@@ -21,6 +21,16 @@ const state = {
 
 let chart = null;
 let saveTimer = 0;
+let aspectTouched = false;
+
+function applyAspect(mode) {
+  chart.setAspect(mode);
+  const btn = $('btn-aspect');
+  if (btn) {
+    btn.textContent = mode === 'fill' ? '铺满' : '1:1';
+    btn.classList.toggle('active', mode === 'fill');
+  }
+}
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -38,7 +48,7 @@ function numText(v) {
 }
 
 function isAutoName(name) {
-  return /^(R|C|L|CPE|Ws|Wo)\d+$/.test(name || '');
+  return /^(R|C|L|CPE|Ws|Wo|W)\d+$/.test(name || '');
 }
 
 function recompute() {
@@ -310,6 +320,10 @@ function bind() {
   $('btn-zoom-reset').addEventListener('click', () => chart.reset());
   $('btn-zoom-in').addEventListener('click', () => chart.zoomIn());
   $('btn-zoom-out').addEventListener('click', () => chart.zoomOut());
+  $('btn-aspect').addEventListener('click', () => {
+    aspectTouched = true;
+    applyAspect(chart.getAspect() === 'fill' ? 'equal' : 'fill');
+  });
   $('btn-data').addEventListener('click', () => $('file-data').click());
   $('btn-save').addEventListener('click', () => downloadJSON(state, 'nyquistpad.json'));
   $('btn-open').addEventListener('click', () => $('file-json').click());
@@ -388,6 +402,13 @@ function boot() {
       $('btn-zoom-reset').classList.toggle('active', zoomed);
     },
   });
+  const narrow = window.matchMedia ? window.matchMedia('(max-width: 1200px)') : null;
+  applyAspect(narrow && narrow.matches ? 'fill' : 'equal');
+  if (narrow && narrow.addEventListener) {
+    narrow.addEventListener('change', (e) => {
+      if (!aspectTouched) applyAspect(e.matches ? 'fill' : 'equal');
+    });
+  }
   bind();
   commit();
   requestAnimationFrame(() => {
