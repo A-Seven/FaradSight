@@ -43,14 +43,6 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 | Ws | `R·tanh((iTω)^P)/(iTω)^P` | R, T, P（P=0.5 为经典有限长） |
 | Wo | `R·ctnh((iTω)^P)/(iTω)^P` | R, T, P |
 
-## 测试
-
-```bash
-npm test
-```
-
-含真实 `.z` 样本（`tests/fixtures/11-16-1.z`，71 点，1e6→0.1 Hz）的解析回归。
-
 ## 文件
 
 - `src/elements.js` 元件阻抗
