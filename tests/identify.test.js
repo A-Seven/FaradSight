@@ -53,3 +53,26 @@ test('结论里带模板名和残差', () => {
   assert.ok(s.includes('ECM-13'));
   assert.ok(s.includes('%'));
 });
+
+test('离群点先剔掉再拟合，不连坐邻居', () => {
+  const clean = synthetic('ecm1', [10, 500, 1e-6, 0.9], 0.002);
+  const dirty = clean.map((p) => ({ zr: p.zr, zi: p.zi }));
+  const bad = [20, 45];
+  for (const i of bad) dirty[i] = { zr: dirty[i].zr * 2.5 + 60, zi: dirty[i].zi * 0.2 - 40 };
+  const res = identify(FREQS, dirty);
+  assert.equal(res.nAll, 71);
+  assert.equal(res.n, 69);
+  assert.equal(res.dropped.length, 2);
+  assert.deepEqual(res.dropped.map((f) => FREQS.indexOf(f)).sort((a, b) => a - b), bad);
+  assert.equal(res.best.id, 'ecm1');
+  assert.ok(res.best.rms < 0.01);
+  assert.ok(res.note.includes('离群点'));
+});
+
+test('结论给出分频段残差', () => {
+  const res = identify(FREQS, synthetic('ecm2', [10, 400, 1e-6, 0.9, 300, 1e-3, 0.85], 0.003));
+  assert.ok(Array.isArray(res.bands) && res.bands.length === 3);
+  for (const b of res.bands) assert.ok(isFinite(b.rms) && b.rms < 0.05);
+  assert.ok(res.note.includes('按频段'));
+  console.log('  ' + res.note);
+});

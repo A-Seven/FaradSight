@@ -407,7 +407,8 @@ async function runIdentify() {
   btn.disabled = false;
   btn.textContent = '识别电路';
 
-  status.textContent = pts.length + ' 个点 × ' + res.total + ' 个模板，'
+  const dropped = res.dropped && res.dropped.length ? '（剔除 ' + res.dropped.length + ' 个离群点）' : '';
+  status.textContent = pts.length + ' 个点' + dropped + ' × ' + res.total + ' 个模板，'
     + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒';
   list.textContent = '';
   for (const r of res.ranked) list.appendChild(idRow(r, Boolean(res.best) && r.id === res.best.id));
