@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NyquistPad — 等效电路 → Nyquist</title>
+<title>FaradSight — 等效电路 → Nyquist</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
     <span class="logo">◠</span>
-    <b>NyquistPad</b>
+    <b>FaradSight</b>
     <span class="tag">等效电路 → Nyquist</span>
   </div>
   <div class="actions">
@@ -20,31 +20,42 @@
     <button id="btn-open" class="btn ghost">打开 JSON</button>
     <button id="btn-reset" class="btn ghost">重置模板</button>
   </div>
-  <input type="file" id="file-data" accept=".z,.txt,.csv,.dat" hidden>
+  <input type="file" id="file-data" accept=".z,.txt,.csv,.dat,.cor" hidden>
   <input type="file" id="file-json" accept=".json" hidden>
 </header>
 
-<main class="layout">
+<main class="layout" id="layout">
   <section class="panel chart">
     <div class="panel-head">
-      <h2>Nyquist</h2>
+      <div class="head-left">
+        <div class="mode-tabs">
+          <button id="tab-imp" class="btn small active" title="阻抗谱：等效电路 + 实测点">Nyquist</button>
+          <button id="tab-bode" class="btn small" title="Bode 图：|Z|、相位、残差随频率">Bode</button>
+          <button id="tab-pol" class="btn small" title="极化曲线：恒电位极化的 I–t">极化 I–t</button>
+          <button id="tab-cv" class="btn small" title="循环伏安：I–E 回线，多圈叠画">CV</button>
+        </div>
+      </div>
       <div class="panel-tools">
-        <div class="sweep">
+        <div class="sweep imp-only">
           <label>f 高 <input id="fHigh" value="1e6"></label>
           <label>f 低 <input id="fLow" value="1e-1"></label>
           <label>点/decade <input id="ppd" value="10"></label>
         </div>
-        <button id="btn-aspect" class="btn small" title="等比例 1:1 / 铺满绘图区">1:1</button>
-        <button id="btn-zoom-out" class="btn small" title="缩小">－</button>
-        <button id="btn-zoom-in" class="btn small" title="放大">＋</button>
-        <button id="btn-zoom-reset" class="btn small" title="重置缩放（图内双击同样有效）">⟲ 复位</button>
+        <div class="tool-group imp-only">
+          <button id="btn-aspect" class="btn small" title="等比例 1:1 / 铺满绘图区">1:1</button>
+          <button id="btn-zoom-out" class="btn small" title="缩小">－</button>
+          <button id="btn-zoom-in" class="btn small" title="放大">＋</button>
+          <button id="btn-zoom-reset" class="btn small" title="重置缩放（图内双击同样有效）">⟲ 复位</button>
+        </div>
+        <button id="btn-pol-log" class="btn small pol-only" title="电流轴取对数">对数 y</button>
+        <button id="btn-cv-peaks" class="btn small cv-only" title="在图上标出每一圈的峰">标峰</button>
       </div>
     </div>
     <div class="chart-wrap">
       <canvas id="chart"></canvas>
       <div id="tip" class="tip"></div>
       <div id="legend" class="legend"></div>
-      <div class="chart-hint">拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位</div>
+      <div id="chart-hint" class="chart-hint">拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位</div>
     </div>
   </section>
 

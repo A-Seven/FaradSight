@@ -29,6 +29,8 @@ export function createChart(canvas, tip, opts) {
   const ctx = canvas.getContext('2d');
   const M = { l: 62, r: 24, t: 28, b: 48 };
   const onZoom = opts && opts.onZoomChange ? opts.onZoomChange : function () {};
+  // 同一块画布会被极化视图接管，非当前视图时不吃鼠标事件
+  const isActive = opts && opts.isActive ? opts.isActive : function () { return true; };
 
   let sim = [];
   let overlay = null;
@@ -435,6 +437,7 @@ export function createChart(canvas, tip, opts) {
   }
 
   canvas.addEventListener('mousedown', (ev) => {
+    if (!isActive()) return;
     if (ev.button === 1) {
       // 中键平移；preventDefault 顺便挡掉 Chrome/Edge 的中键自动滚动
       if (ev.preventDefault) ev.preventDefault();
@@ -453,6 +456,7 @@ export function createChart(canvas, tip, opts) {
   });
 
   canvas.addEventListener('mousemove', (ev) => {
+    if (!isActive()) return;
     const p = pos(ev);
     if (pan) {
       // 把鼠标位移换算成数据位移，视野按同样的量反向移动：图随光标走
@@ -480,6 +484,7 @@ export function createChart(canvas, tip, opts) {
   });
 
   function endDrag() {
+    if (!isActive()) { drag = null; pan = null; return; }
     if (pan) {
       pan = null;
       if (canvas.style) canvas.style.cursor = '';
@@ -499,9 +504,10 @@ export function createChart(canvas, tip, opts) {
   canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
   // 松开中键后浏览器可能再发一次 auxclick，拦掉默认动作
   canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.preventDefault) ev.preventDefault(); });
-  canvas.addEventListener('dblclick', reset);
+  canvas.addEventListener('dblclick', () => { if (isActive()) reset(); });
   // 与常见图表库一致的滚轮缩放：按方向取固定档位，滚动量只做微调
   function onWheel(ev) {
+    if (!isActive()) return;
     if (ev.preventDefault) ev.preventDefault();
     const mode = Number(ev.deltaMode) || 0;
     let raw = Number(ev.deltaY) || 0;

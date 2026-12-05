@@ -1,7 +1,8 @@
 import { TYPES } from './elements.js';
 import { nextId, resetIds } from './circuit.js';
 
-const KEY = 'nyquistpad:v1';
+const KEY = 'faradsight:v1';
+const LEGACY_KEY = 'nyquistpad:v1'; // 旧版 NyquistPad 的存储键，只读，用于一次性迁移
 
 export const DEFAULT_SWEEP = { fHigh: 1e6, fLow: 1e-1, perDecade: 10 };
 
@@ -14,7 +15,7 @@ function strip(node) {
 
 export function serialize(state) {
   return {
-    format: 'nyquistpad',
+    format: 'faradsight',
     version: 1,
     sweep: {
       fHigh: state.sweep.fHigh,
@@ -51,7 +52,8 @@ function rebuild(node) {
 }
 
 export function deserialize(obj) {
-  if (!obj || obj.format !== 'nyquistpad') throw new Error('不是 NyquistPad 文件');
+  // 兼容旧版 NyquistPad 导出的 JSON
+  if (!obj || (obj.format !== 'faradsight' && obj.format !== 'nyquistpad')) throw new Error('不是 FaradSight 文件');
   if (!obj.circuit) throw new Error('缺少 circuit 字段');
   resetIds();
   let root = rebuild(obj.circuit);
@@ -85,8 +87,14 @@ export function saveLocal(state) {
 export function loadLocal() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    return deserialize(JSON.parse(raw));
+    if (raw) return deserialize(JSON.parse(raw));
+    // 旧版键：读一次，转存到新键后删除
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    if (!legacy) return null;
+    const state = deserialize(JSON.parse(legacy));
+    saveLocal(state);
+    localStorage.removeItem(LEGACY_KEY);
+    return state;
   } catch (e) {
     return null;
   }
@@ -95,6 +103,7 @@ export function loadLocal() {
 export function clearLocal() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(LEGACY_KEY);
   } catch (e) {}
 }
 
@@ -102,7 +111,7 @@ export function downloadJSON(state, filename) {
   const blob = new Blob([JSON.stringify(serialize(state), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = filename || 'nyquistpad.json';
+  a.download = filename || 'faradsight.json';
   document.body.appendChild(a);
   a.click();
   a.remove();

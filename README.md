@@ -1,6 +1,6 @@
-# NyquistPad
+# FaradSight
 
-画等效电路 → 出 Nyquist。零依赖单页应用，面向固态电池 / 聚合物电解质 EIS 的谱图解释。
+画等效电路 → 出 Nyquist / Bode；也能导入 CorrWare 的极化与 CV 曲线看图。零依赖单页应用，面向固态电池 / 聚合物电解质 EIS 的谱图解释。
 
 ## 启动
 
@@ -31,7 +31,9 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - “串联 / 并联”四个按钮以选中元件为基准插入（ZView 语义：并联会包成组，串联父级里并联会加分支）。
 - 顶部“导入实测数据”支持 ZPlot `.z`（ZPLOT2 ASCII）、ZView `.txt`、CSV，或粘贴三列数字。
 - 顶部“识别电路”：拿导入的实测数据在 13 个候选等效电路里挑最可能的（归一化残差 + BIC 排序），点一行就把该电路和拟合出的参数装到画布。
-- “保存 JSON / 打开 JSON”换机器用；日常改动自动保存 localStorage。
+- 顶部页签 **Nyquist / Bode / 极化 I–t / CV**：阻抗三张图共用一套电路；导入 CorrWare `.cor` 时按数据自动进极化或 CV 视图。
+- 右上「1:1 / 铺满」切换比例：宽屏默认 1:1（等比例），窄屏默认铺满；判断半圆形状前切回 1:1。
+- “保存 JSON / 打开 JSON”换机器用；日常改动自动保存 localStorage（只存电路、扫频、阻抗实测点；极化 / CV 数据不保存）。
 
 ## 支持的元件
 
@@ -52,7 +54,12 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/sweep.js` 对数扫频
 - `src/layout.js` 电路图自动布局
 - `src/circuit-view.js` SVG 渲染
-- `src/nyquist.js` Canvas 图表（1:1、1/2/5 刻度、悬停读数）
+- `src/nyquist.js` Canvas 图表（1:1 / 铺满、1/2/5 刻度、悬停读数、缩放平移）
+- `src/axis.js` 1/2/5 刻度（Bode、CV 共用）
+- `src/bode.js` Bode 三块面板（|Z|、相位、残差）
+- `src/polar-view.js` 极化 I–t 绘图
+- `src/cv.js` 循环伏安：拆扫描段、圈统计、I–E 图
+- `src/cor.js` CorrWare `.cor` 解析 + 极化关键量
 - `src/import-format.js` ZPlot / 表格解析
 - `src/store.js` localStorage + JSON
 - `src/ecm-library.js` 13 个候选等效电路模板

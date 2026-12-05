@@ -10,6 +10,10 @@ import { deserialize, saveLocal, loadLocal, clearLocal, downloadJSON, DEFAULT_SW
 import { buildEcm, toCanvasTree } from './ecm-library.js';
 import { identifyAsync } from './identify.js';
 import { setValues } from './fit.js';
+import { parseCorrWare, isCorrWare, analyzePolarization, pickScale, fmtScaled } from './cor.js';
+import { createPolarChart } from './polar-view.js';
+import { createBodeChart } from './bode.js';
+import { analyzeCyclicVoltammetry, looksLikeCv, createCvChart } from './cv.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,9 +24,17 @@ const state = {
   selectedId: null,
   sim: [],
   issues: { errors: [], warnings: [] },
+  mode: 'imp',
+  polar: null,
+  cv: null,
+  cvIndex: 0,
+  cvPeaks: false,
 };
 
 let chart = null;
+let polarChart = null;
+let bodeChart = null;
+let cvChart = null;
 let saveTimer = 0;
 let aspectTouched = false;
 
@@ -70,6 +82,23 @@ function commit() {
 }
 
 function redrawOnly() {
+  if (state.mode === 'cv') {
+    renderCvSide();
+    if (cvChart) {
+      cvChart.setData(state.cv ? state.cv.analysis : null, state.cvIndex,
+        (state.cv && state.cv.meta && state.cv.meta.unit) || 'A', state.cvPeaks);
+    }
+    return;
+  }
+  if (state.mode === 'bode') {
+    renderBode();
+    return;
+  }
+  if (state.mode === 'pol') {
+    renderSide();
+    if (polarChart) polarChart.setData(state.polar);
+    return;
+  }
   recompute();
   renderCircuitView();
   renderIssues();
@@ -109,6 +138,23 @@ function focusFirstParam() {
 }
 
 function renderAll() {
+  if (state.mode === 'cv') {
+    renderCvSide();
+    if (cvChart) {
+      cvChart.setData(state.cv ? state.cv.analysis : null, state.cvIndex,
+        (state.cv && state.cv.meta && state.cv.meta.unit) || 'A', state.cvPeaks);
+    }
+    return;
+  }
+  if (state.mode === 'bode') {
+    renderBode();
+    return;
+  }
+  if (state.mode === 'pol') {
+    renderSide();
+    if (polarChart) polarChart.setData(state.polar);
+    return;
+  }
   recompute();
   renderCircuitView();
   renderSide();
@@ -153,6 +199,11 @@ function renderLegend() {
 }
 
 function renderSide() {
+  if (state.mode === 'bode' || state.mode === 'cv') return;
+  if (state.mode === 'pol') {
+    renderPolarSide();
+    return;
+  }
   const body = $('side-body');
   body.textContent = '';
   const loc = state.selectedId ? findPath(state.circuit, state.selectedId) : null;
@@ -260,6 +311,259 @@ function renderSide() {
     commit();
   });
   body.appendChild(del);
+}
+
+function renderCvSide() {
+  const body = $('side-body');
+  body.textContent = '';
+  body.appendChild(el('h3', null, '循环伏安 · CV'));
+
+  const cv = state.cv;
+  if (!cv) {
+    body.appendChild(el('p', 'side-hint',
+      '还没有载入 CV 数据。点顶栏「导入实测数据」，选 CorrWare 的 .cor 文件（Cyclic Voltammogram）。'));
+    body.appendChild(el('p', 'side-hint', '判据：文件里写了 Voltammogram，或者 E 扫过 0.5 V 以上且多次换向。'));
+    return;
+  }
+
+  const a = cv.analysis;
+  const meta = cv.meta || {};
+  if (!a || !a.ok) {
+    body.appendChild(el('p', 'side-hint', '这条数据拆不出循环：' + ((a && a.error) || '未知原因')));
+    return;
+  }
+
+  const sc = pickScale(Math.max(Math.abs(a.iMin), Math.abs(a.iMax)));
+  const unit = sc.prefix + (meta.unit || 'A');
+
+  const grid = el('div', 'pol-stats');
+  const add = (k, v) => {
+    grid.appendChild(el('div', 'k', k));
+    grid.appendChild(el('div', 'v', v));
+  };
+  add('文件', cv.name);
+  add('点数', String(cv.rows.length));
+  add('圈数', String(a.cycles.length));
+  add('E 范围', a.eMin.toFixed(3) + ' ~ ' + a.eMax.toFixed(3) + ' V');
+  if (Number.isFinite(a.rate)) add('扫速', (a.rate * 1000).toFixed(2) + ' mV/s');
+  add('电流单位', unit);
+  body.appendChild(grid);
+
+  const field = el('div', 'field');
+  field.appendChild(el('label', null, '看哪一圈'));
+  const pick = el('select');
+  const allOpt = el('option', null, '全部（浅 → 深）');
+  allOpt.value = '0';
+  if (!state.cvIndex) allOpt.selected = true;
+  pick.appendChild(allOpt);
+  for (const s of a.stats) {
+    const o = el('option', null, '第 ' + s.index + ' 圈');
+    o.value = String(s.index);
+    if (state.cvIndex === s.index) o.selected = true;
+    pick.appendChild(o);
+  }
+  pick.addEventListener('change', () => {
+    state.cvIndex = Number(pick.value) || 0;
+    renderAll();
+  });
+  field.appendChild(pick);
+  body.appendChild(field);
+
+  const s = state.cvIndex ? (a.stats.find((x) => x.index === state.cvIndex) || a.stats[0]) : a.stats[0];
+  const peaks = el('div', 'pol-stats');
+  const add2 = (k, v) => {
+    peaks.appendChild(el('div', 'k', k));
+    peaks.appendChild(el('div', 'v', v));
+  };
+  add2('起扫电流', fmtScaled(s.iStart, sc.k) + ' ' + unit);
+  add2('氧化峰', fmtScaled(s.iPa, sc.k) + ' ' + unit + ' @ ' + s.ePa.toFixed(3) + ' V');
+  add2(s.eTop.toFixed(2) + ' V 处', fmtScaled(s.iTop, sc.k) + ' ' + unit);
+  add2('还原峰', fmtScaled(s.iPc, sc.k) + ' ' + unit + ' @ ' + s.ePc.toFixed(3) + ' V');
+  if (Number.isFinite(s.iPa) && Number.isFinite(s.iPc) && Math.abs(s.ePa - s.ePc) > 0) {
+    add2('峰位差 ΔEp', Math.abs(s.ePa - s.ePc).toFixed(3) + ' V');
+  }
+  body.appendChild(peaks);
+
+  if (a.stats.length > 1) {
+    const first = a.stats[0];
+    const last = a.stats[a.stats.length - 1];
+    const rel = first.iPa !== 0 ? ((last.iPa / first.iPa - 1) * 100) : NaN;
+    body.appendChild(el('p', 'id-note',
+      '第 1 圈峰值 ' + fmtScaled(first.iPa, sc.k) + '，第 ' + last.index + ' 圈 '
+      + fmtScaled(last.iPa, sc.k) + ' ' + unit
+      + (Number.isFinite(rel) ? '（' + (rel >= 0 ? '+' : '') + rel.toFixed(1) + '%）' : '')
+      + '。峰位随圈数移动说明电极在变。'));
+  }
+
+  const rm = el('button', 'btn', '移除 CV 数据');
+  rm.style.width = '100%';
+  rm.style.marginTop = '10px';
+  rm.addEventListener('click', () => {
+    state.cv = null;
+    state.cvIndex = 0;
+    setMode('imp');
+    commit();
+  });
+  body.appendChild(rm);
+}
+
+function fmtDur(t) {
+  if (!Number.isFinite(t)) return '—';
+  const a = Math.abs(t);
+  if (a >= 3600) return (t / 3600).toFixed(2) + ' h';
+  if (a >= 60) return (t / 60).toFixed(1) + ' min';
+  return (a >= 10 ? t.toFixed(0) : t.toFixed(1)) + ' s';
+}
+
+function renderPolarSide() {
+  const body = $('side-body');
+  body.textContent = '';
+  body.appendChild(el('h3', null, '极化 · I–t'));
+
+  const pol = state.polar;
+  if (!pol) {
+    body.appendChild(el('p', 'side-hint',
+      '还没有载入极化数据。点顶栏「导入实测数据」，选 CorrWare 的 .cor 文件（恒电位极化、LSV 都能读）。'));
+    body.appendChild(el('p', 'side-hint',
+      '读进来会画 I–t，自动标出起始电流 I₀ 和末段稳态电流 Iss。'));
+    return;
+  }
+
+  const rows = pol.rows || [];
+  const meta = pol.meta || {};
+  const a = pol.analysis || { ok: false, error: '没有分析结果' };
+  let maxAbs = 0;
+  for (const r of rows) {
+    const v = Math.abs(r.i);
+    if (v > maxAbs) maxAbs = v;
+  }
+  const sc = pickScale(maxAbs);
+  const unit = sc.prefix + (meta.unit || 'A');
+
+  const grid = el('div', 'pol-stats');
+  const add = (k, v) => {
+    grid.appendChild(el('div', 'k', k));
+    grid.appendChild(el('div', 'v', v));
+  };
+  add('文件', pol.name);
+  add('点数 / 时长', rows.length + ' / ' + fmtDur(a.ok ? a.dur : 0));
+  if (Number.isFinite(meta.potential)) add('电位', (meta.potential * 1000).toFixed(0) + ' mV');
+  add('电流单位', unit);
+  if (a.ok) {
+    add('I₀', fmtScaled(a.i0, sc.k) + ' ' + unit);
+    add('Iss', fmtScaled(a.iss, sc.k) + ' ' + unit);
+    add('Iss / I₀', (a.ratio * 100).toFixed(1) + '%');
+    add('末段漂移', (a.drift * 100).toFixed(2) + '%');
+    add('稳态', a.steady ? '✔ 已稳定' : '✘ 还在变');
+    if (a.t90 !== null) add('进入 ±10% 带', fmtDur(a.t90));
+  }
+  body.appendChild(grid);
+
+  if (!a.ok) {
+    body.appendChild(el('p', 'side-hint', '这条曲线算不出稳态：' + a.error));
+  } else if (a.steady) {
+    body.appendChild(el('p', 'id-note',
+      '电流在 ' + fmtDur(a.dur) + ' 内从 I₀ 衰减到 Iss，末段 10% 只变化 '
+      + (Math.abs(a.drift) * 100).toFixed(2) + '%，可以按稳态读。Iss/I₀ = '
+      + (a.ratio * 100).toFixed(1) + '%。'));
+    body.appendChild(el('p', 'side-hint',
+      '迁移数还要配合极化前后的 EIS：R₀ 和 R_ss 从 .z 拟合出来才能算 t₊，这里只给电流本身。'));
+  } else {
+    body.appendChild(el('p', 'id-note',
+      '末段 10% 还在变化 ' + (Math.abs(a.drift) * 100).toFixed(2) + '%，看起来还没到稳态，'
+      + 'Iss 只能当参考；把极化时间拉长再看。'));
+  }
+
+  if (meta.technique && !/potentiostatic/i.test(meta.technique)) {
+    body.appendChild(el('p', 'side-hint',
+      '文件记录的曲线类型是「' + meta.technique + '」，不是恒电位保持；'
+      + '如果是电位扫描，横轴时间并不等于电位，要另做 E–I 视图。'));
+  }
+
+  const rm = el('button', 'btn', '移除极化数据');
+  rm.style.width = '100%';
+  rm.style.marginTop = '10px';
+  rm.addEventListener('click', () => {
+    state.polar = null;
+    setMode('imp');
+    commit();
+  });
+  body.appendChild(rm);
+}
+
+function renderBode() {
+  recompute();
+  const meas = (state.overlay && state.overlay.points) || [];
+  let mz = [];
+  if (meas.length && !state.issues.errors.length) {
+    mz = evaluate(state.circuit, meas.map((p) => p.f));
+  }
+  if (bodeChart) bodeChart.setData(state.sim, meas, mz);
+}
+
+function activeChart() {
+  if (state.mode === 'pol') return polarChart;
+  if (state.mode === 'bode') return bodeChart;
+  if (state.mode === 'cv') return cvChart;
+  return chart;
+}
+
+function setMode(next) {
+  const mode = next === 'pol' || next === 'bode' || next === 'cv' ? next : 'imp';
+  state.mode = mode;
+  const layout = $('layout');
+  if (layout && layout.classList) {
+    layout.classList.toggle('mode-pol', mode === 'pol');
+    layout.classList.toggle('mode-bode', mode === 'bode');
+    layout.classList.toggle('mode-cv', mode === 'cv');
+  }
+  $('tab-imp').classList.toggle('active', mode === 'imp');
+  $('tab-pol').classList.toggle('active', mode === 'pol');
+  $('tab-bode').classList.toggle('active', mode === 'bode');
+  $('tab-cv').classList.toggle('active', mode === 'cv');
+  $('btn-cv-peaks').classList.toggle('active', !!state.cvPeaks);
+  const idBtn = $('btn-identify');
+  idBtn.disabled = mode !== 'imp';
+  idBtn.title = mode === 'imp' ? '' : '识别电路需要阻抗谱';
+  const hint = $('chart-hint');
+  if (hint) {
+    hint.textContent = mode === 'pol'
+      ? '悬停读数 · 末 10% 的均值记为 Iss'
+      : mode === 'cv'
+        ? '悬停读数 · 回线按圈数由浅到深'
+        : mode === 'bode'
+          ? '悬停读数 · 残差 = (模型 − 实测)/|实测|'
+          : '拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位';
+  }
+  closeIdentify();
+  renderAll();
+}
+
+function loadCorData(name, text) {
+  const r = parseCorrWare(text);
+  if (!r.ok) {
+    window.alert('读不出来：' + r.error);
+    return false;
+  }
+  // CV 的 E 会在两个顶点之间来回扫，恒电位极化的 E 基本不动，靠这个分流
+  if (looksLikeCv(r)) {
+    const analysis = analyzeCyclicVoltammetry(r.rows);
+    if (!analysis.ok) {
+      window.alert('这条曲线拆不出循环：' + analysis.error);
+      return false;
+    }
+    state.cv = { name: name, rows: r.rows, meta: r.meta, analysis: analysis };
+    state.cvIndex = 0;
+    setMode('cv');
+    commit();
+    return true;
+  }
+  const analysis = analyzePolarization(r.rows);
+  state.polar = { name: name, rows: r.rows, meta: r.meta, analysis: analysis };
+  setMode('pol');
+  commit();
+  if (!analysis.ok) window.alert('极化数据读到了，但算不出稳态：' + analysis.error);
+  return true;
 }
 
 function renderIdleSide(body) {
@@ -441,7 +745,21 @@ function bind() {
   });
   $('btn-data').addEventListener('click', () => $('file-data').click());
   $('btn-identify').addEventListener('click', runIdentify);
-  $('btn-save').addEventListener('click', () => downloadJSON(state, 'nyquistpad.json'));
+  $('tab-imp').addEventListener('click', () => { if (state.mode !== 'imp') setMode('imp'); });
+  $('tab-pol').addEventListener('click', () => { if (state.mode !== 'pol') setMode('pol'); });
+  $('tab-bode').addEventListener('click', () => { if (state.mode !== 'bode') setMode('bode'); });
+  $('tab-cv').addEventListener('click', () => { if (state.mode !== 'cv') setMode('cv'); });
+  $('btn-cv-peaks').addEventListener('click', () => {
+    state.cvPeaks = !state.cvPeaks;
+    $('btn-cv-peaks').classList.toggle('active', state.cvPeaks);
+    renderAll();
+  });
+  $('btn-pol-log').addEventListener('click', () => {
+    const on = !polarChart.getLog();
+    polarChart.setLog(on);
+    $('btn-pol-log').classList.toggle('active', on);
+  });
+  $('btn-save').addEventListener('click', () => downloadJSON(state, 'faradsight.json'));
   $('btn-open').addEventListener('click', () => $('file-json').click());
   $('btn-reset').addEventListener('click', () => {
     if (!window.confirm('重置为默认模板？当前电路和实测数据会丢失。')) return;
@@ -449,7 +767,9 @@ function bind() {
     state.circuit = defaultCircuit();
     state.sweep = Object.assign({}, DEFAULT_SWEEP);
     state.overlay = null;
+    state.polar = null;
     state.selectedId = null;
+    setMode('imp');
     syncSweepInputs();
     commit();
   });
@@ -458,13 +778,31 @@ function bind() {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
     try {
-      const text = await f.text();
-      const r = parseImpedanceText(text);
-      if (!r.ok) {
-        window.alert('读不出来：' + r.error);
+      if (/\.cor$/i.test(f.name)) {
+        // CorrWare 用 Windows-1252，不能按 UTF-8 读
+        const buf = await f.arrayBuffer();
+        loadCorData(f.name, new TextDecoder('windows-1252').decode(buf));
       } else {
-        state.overlay = { name: f.name, points: r.points, note: r.note || '' };
-        commit();
+        const text = await f.text();
+        if (isCorrWare(text)) {
+          loadCorData(f.name, text);
+        } else {
+          const r = parseImpedanceText(text);
+          if (!r.ok) {
+            window.alert('读不出来：' + r.error);
+          } else {
+            state.overlay = { name: f.name, points: r.points, note: r.note || '' };
+            // 扫频范围跟着数据走，否则高频段（比如 2 MHz）根本没被画出来
+            const withF = r.points.map((p) => p.f).filter((v) => Number.isFinite(v) && v > 0);
+            if (withF.length) {
+              state.sweep.fHigh = Math.max.apply(null, withF);
+              state.sweep.fLow = Math.min.apply(null, withF);
+              syncSweepInputs();
+            }
+            if (state.mode !== 'imp') setMode('imp');
+            commit();
+          }
+        }
       }
     } catch (err) {
       window.alert('读取失败：' + err.message);
@@ -499,7 +837,8 @@ function bind() {
   }
 
   window.addEventListener('resize', () => {
-    if (chart) chart.redraw();
+    const c = activeChart();
+    if (c) c.redraw();
   });
 }
 
@@ -514,9 +853,19 @@ function boot() {
   }
   syncSweepInputs();
   chart = createChart($('chart'), $('tip'), {
+    isActive: () => state.mode === 'imp',
     onZoomChange(zoomed) {
       $('btn-zoom-reset').classList.toggle('active', zoomed);
     },
+  });
+  polarChart = createPolarChart($('chart'), $('tip'), {
+    isActive: () => state.mode === 'pol',
+  });
+  bodeChart = createBodeChart($('chart'), $('tip'), {
+    isActive: () => state.mode === 'bode',
+  });
+  cvChart = createCvChart($('chart'), $('tip'), {
+    isActive: () => state.mode === 'cv',
   });
   const narrow = window.matchMedia ? window.matchMedia('(max-width: 1200px)') : null;
   applyAspect(narrow && narrow.matches ? 'fill' : 'equal');
@@ -530,7 +879,10 @@ function boot() {
   requestAnimationFrame(() => {
     chart.redraw();
     if (window.ResizeObserver) {
-      const ro = new ResizeObserver(() => chart.redraw());
+      const ro = new ResizeObserver(() => {
+        const c = activeChart();
+        if (c) c.redraw();
+      });
       ro.observe($('chart').parentElement);
     }
   });

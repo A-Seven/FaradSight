@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NyquistPad 启动器：起本地静态服务并打开浏览器。
+"""FaradSight 启动器：起本地静态服务并打开浏览器。
 
 用法:
     python start.py            # 自动选端口（从 3000 起），并打开浏览器
@@ -69,7 +69,7 @@ def main():
     socketserver.ThreadingTCPServer.allow_reuse_address = True
     with socketserver.ThreadingTCPServer(("127.0.0.1", port), Handler) as httpd:
         httpd.daemon_threads = True
-        print("NyquistPad 已启动  " + url)
+        print("FaradSight 已启动  " + url)
         print("目录: " + ROOT)
         print("按 Ctrl+C 停止。")
         try:
