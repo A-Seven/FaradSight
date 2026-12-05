@@ -80,7 +80,7 @@ html, body {
 
 .chart { grid-area: chart; }
 .circuit { grid-area: circuit; }
-.side { grid-area: side; }
+.side { grid-area: side; position: relative; }
 
 .panel-head {
   display: flex;
@@ -225,6 +225,57 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
   font-size: 11px;
   color: #94a3b8;
   pointer-events: none;
+}
+
+/* 识别结果浮层：盖在右侧参数面板上，不改变布局 */
+.identify-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  background: var(--panel);
+  border-radius: 12px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.identify-panel::-webkit-scrollbar { width: 0; height: 0; }
+.identify-panel[hidden] { display: none; }
+.id-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.id-head h3 { margin: 0; font-size: 13px; }
+.id-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.id-list { display: flex; flex-direction: column; gap: 5px; }
+.id-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name rms" "circ circ";
+  gap: 1px 10px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px 9px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--ink);
+}
+.id-row:hover { border-color: var(--accent); background: #f8fafc; }
+.id-row.best { border-color: var(--accent); background: #eff6ff; }
+.id-row.bad { opacity: 0.6; }
+.id-name { grid-area: name; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-rms { grid-area: rms; font: 11.5px ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; }
+.id-circ { grid-area: circ; font: 11px ui-monospace, Consolas, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 @media (max-width: 1200px) {

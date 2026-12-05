@@ -30,6 +30,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - 点图中元件 → 右侧改名称、类型、参数，每次改动曲线立刻重算；双击直接跳到输入框。
 - “串联 / 并联”四个按钮以选中元件为基准插入（ZView 语义：并联会包成组，串联父级里并联会加分支）。
 - 顶部“导入实测数据”支持 ZPlot `.z`（ZPLOT2 ASCII）、ZView `.txt`、CSV，或粘贴三列数字。
+- 顶部“识别电路”：拿导入的实测数据在 13 个候选等效电路里挑最可能的（归一化残差 + BIC 排序），点一行就把该电路和拟合出的参数装到画布。
 - “保存 JSON / 打开 JSON”换机器用；日常改动自动保存 localStorage。
 
 ## 支持的元件
@@ -42,6 +43,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 | CPE | `1/[T(iω)^P]` | T, P |
 | Ws | `R·tanh((iTω)^P)/(iTω)^P` | R, T, P（P=0.5 为经典有限长） |
 | Wo | `R·ctnh((iTω)^P)/(iTω)^P` | R, T, P |
+| W | `σ(1−j)/√ω` 半无限 Warburg | σ (Ω·s^-0.5)。ZView 没有这个元件，是理想化写法 |
 
 ## 文件
 
@@ -53,4 +55,6 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/nyquist.js` Canvas 图表（1:1、1/2/5 刻度、悬停读数）
 - `src/import-format.js` ZPlot / 表格解析
 - `src/store.js` localStorage + JSON
-- `PLAN.md` 锁定方案与验收
+- `src/ecm-library.js` 13 个候选等效电路模板
+- `src/fit.js` 非线性最小二乘（LM + BIC）
+- `src/identify.js` 跑候选库、排序、出结论句

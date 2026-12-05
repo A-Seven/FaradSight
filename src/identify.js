@@ -11,38 +11,42 @@ export const D_BIC = 2;
 // 残差低于这个值就进了测量噪声，再比 SSR 已经没有意义（典型 EIS 噪声 0.5% 量级）
 export const NOISE_FLOOR = 0.005;
 
-export function identify(freqs, data, opts = {}) {
-  const maxRms = opts.maxRms == null ? MAX_RMS : opts.maxRms;
+function prepare(freqs, data, opts) {
   const list = opts.ids ? ECM_LIBRARY.filter((t) => opts.ids.includes(t.id)) : ECM_LIBRARY;
   // 串联电阻不可能大于实测 Re 的最小值，这是一条硬约束，先把 ECM-1 那类无理解挡掉
   let reMin = Infinity;
   for (const d of data) reMin = Math.min(reMin, d.zr);
   const fitOpts = Object.assign({ bound: { Rs: { max: Math.max(reMin, 1e-9) } } }, opts.fit);
+  return { list, freqs, data, fitOpts };
+}
 
-  const rows = list.map((t) => {
-    const tree = buildEcm(t.id);
-    const circuit = describe(tree);
-    const r = fitAuto(tree, freqs, data, fitOpts);
-    return {
-      id: t.id,
-      label: t.label,
-      name: t.name,
-      circuit,
-      ok: Boolean(r.ok) && isFinite(r.rms),
-      rms: r.rms,
-      bic: r.bic,
-      k: r.k,
-      n: r.n,
-      values: r.values || [],
-      specs: (r.specs || []).map((s, i) => ({
-        name: s.name, key: s.key, label: s.label, unit: s.unit,
-        value: (r.values || [])[i],
-      })),
-      degenerate: r.degenerate || [],
-      atBound: r.atBound || [],
-    };
-  });
+// 跑一个模板：建树 → 多起点拟合 → 整理成表格用的一行
+function makeRow(t, ctx) {
+  const tree = buildEcm(t.id);
+  const circuit = describe(tree);
+  const r = fitAuto(tree, ctx.freqs, ctx.data, ctx.fitOpts);
+  return {
+    id: t.id,
+    label: t.label,
+    name: t.name,
+    circuit,
+    ok: Boolean(r.ok) && isFinite(r.rms),
+    rms: r.rms,
+    bic: r.bic,
+    k: r.k,
+    n: r.n,
+    values: r.values || [],
+    specs: (r.specs || []).map((s, i) => ({
+      name: s.name, key: s.key, label: s.label, unit: s.unit,
+      value: (r.values || [])[i],
+    })),
+    degenerate: r.degenerate || [],
+    atBound: r.atBound || [],
+  };
+}
 
+function finish(rows, n, opts) {
+  const maxRms = opts.maxRms == null ? MAX_RMS : opts.maxRms;
   const noiseFloor = opts.noiseFloor == null ? NOISE_FLOOR : opts.noiseFloor;
   const good = rows.filter((r) => r.ok).sort((a, b) => a.bic - b.bic);
   const accepted = good.filter((r) => r.rms <= maxRms);
@@ -67,8 +71,30 @@ export function identify(freqs, data, opts = {}) {
     }
   }
 
-  const out = { ok: Boolean(best), best, ranked: good, accepted, rejected, ties, chosenBy, maxRms, noiseFloor, n: data.length };
+  const out = { ok: Boolean(best), best, ranked: good, accepted, rejected, ties, chosenBy, maxRms, noiseFloor, n, total: rows.length };
   out.note = summarize(out);
+  return out;
+}
+
+export function identify(freqs, data, opts = {}) {
+  const ctx = prepare(freqs, data, opts);
+  const rows = ctx.list.map((t) => makeRow(t, ctx));
+  return finish(rows, data.length, opts);
+}
+
+// 同一个算法，但每跑完一个模板让出一次事件循环：页面不会白屏，还能报进度。
+// 单线程下总耗时不变，只是把 3 秒的卡顿切成 13 段。
+export async function identifyAsync(freqs, data, opts = {}) {
+  const ctx = prepare(freqs, data, opts);
+  const rows = [];
+  for (const t of ctx.list) {
+    const row = makeRow(t, ctx);
+    rows.push(row);
+    if (opts.onProgress) opts.onProgress(rows.length, ctx.list.length, row);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  const out = finish(rows, data.length, opts);
+  if (opts.onProgress) opts.onProgress(rows.length, ctx.list.length, null);
   return out;
 }
 

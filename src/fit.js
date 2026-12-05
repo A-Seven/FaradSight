@@ -147,10 +147,21 @@ function choleskySolve(A, b, k) {
   return out;
 }
 
-function jacobian(residual, x, m, h) {
+// base 是当前点上的残差；给了就省一次求值，前向差分只剩 k 次。
+function jacobian(residual, x, m, h, base) {
   const k = x.length;
   const J = new Float64Array(m * k);
   const xp = Float64Array.from(x);
+  if (base) {
+    for (let j = 0; j < k; j++) {
+      const old = xp[j];
+      xp[j] = old + h;
+      const rp = residual(xp).r;
+      xp[j] = old;
+      for (let i = 0; i < m; i++) J[i * k + j] = (rp[i] - base[i]) / h;
+    }
+    return J;
+  }
   for (let j = 0; j < k; j++) {
     const old = xp[j];
     xp[j] = old + h;
@@ -213,7 +224,9 @@ export function fitModel(tree, freqs, data, opts = {}) {
   const k = specs.length;
   const n = data.length;
   const maxIter = opts.maxIter || 200;
-  const h = opts.h || 1e-4;
+  // 前向差分 k 次残差求值，中心差分 2k 次。识别要跑一整库模板，这里直接省一半。
+  const forward = opts.diff !== 'central';
+  const h = opts.h || (forward ? 1e-6 : 1e-4);
   const fail = (reason) => ({ ok: false, reason, specs, values: [], ssr: Infinity, rms: Infinity, chi2: Infinity, bic: Infinity, k, n, iters: 0 });
   if (k === 0) return fail('no-params');
   if (n < k) return fail('underdetermined');
@@ -235,7 +248,7 @@ export function fitModel(tree, freqs, data, opts = {}) {
   for (; iters < maxIter; iters++) {
     if (!isFinite(cur.ssr)) break;
     const m = cur.r.length;
-    const J = jacobian(residual, x, m, h);
+    const J = jacobian(residual, x, m, h, forward ? cur.r : null);
     const JtJ = new Float64Array(kf * kf);
     const Jtr = new Float64Array(kf);
     for (let a = 0; a < kf; a++) {
@@ -300,7 +313,8 @@ export function fitModel(tree, freqs, data, opts = {}) {
 export function fitAuto(tree, freqs, data, opts = {}) {
   const specs = paramsOf(tree);
   const base = initialValues(tree, freqs, data);
-  const scales = opts.scales || [1, 4, 0.25, 12];
+  // 起点 4 个减到 2 个：每个起点都是一整轮 LM，识别 13 个模板时成本直接翻倍
+  const scales = opts.scales || [1, 4];
   let best = null;
   for (const s of scales) {
     const vals = base.map((v, i) => clampTo(specs[i], specs[i].name === 'Rs' ? v : v * s));

@@ -7,6 +7,9 @@ import { renderCircuit } from './circuit-view.js';
 import { createChart } from './nyquist.js';
 import { parseImpedanceText } from './import-format.js';
 import { deserialize, saveLocal, loadLocal, clearLocal, downloadJSON, DEFAULT_SWEEP } from './store.js';
+import { buildEcm, toCanvasTree } from './ecm-library.js';
+import { identifyAsync } from './identify.js';
+import { setValues } from './fit.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -274,6 +277,11 @@ function renderIdleSide(body) {
 
   body.appendChild(el('p', 'side-hint', '当前：' + nEl + ' 个元件，' + nPar + ' 个并联组'));
 
+  if (state.overlay) {
+    body.appendChild(el('p', 'side-hint',
+      '已载入实测数据 ' + state.overlay.points.length + ' 点。点顶栏「识别电路」，会在候选库里挑最可能的等效电路。'));
+  }
+
   const add = el('button', 'btn primary', '在末尾添加串联元件');
   add.style.width = '100%';
   add.addEventListener('click', () => {
@@ -309,6 +317,105 @@ function applySweep() {
   scheduleSave();
 }
 
+/* ── 反推电路：候选库拟合 → 排名 → 点一行装到画布 ── */
+
+let identifyBusy = false;
+
+const pctText = (v) => (Number.isFinite(v) ? (v * 100).toFixed(v * 100 < 1 ? 2 : 1) + '%' : '—');
+
+function closeIdentify() {
+  const p = $('identify-panel');
+  if (!p) return;
+  p.hidden = true;
+  p.textContent = '';
+}
+
+// 一行 = 一个模板。点一下就把这个模板和它拟合出的参数装到画布上。
+function idRow(row, best) {
+  const cls = 'id-row' + (best ? ' best' : '') + (row.ok ? '' : ' bad');
+  const b = el('button', cls);
+  b.appendChild(el('span', 'id-name', row.label + ' · ' + row.name));
+  b.appendChild(el('span', 'id-rms', pctText(row.rms) + ' · ' + row.k + ' 参数'));
+  b.appendChild(el('span', 'id-circ', row.circuit));
+  b.title = '点击：把 ' + row.label + ' 和拟合出的参数装到画布';
+  b.addEventListener('click', () => {
+    const tree = buildEcm(row.id);
+    setValues(tree, row.values);
+    state.circuit = toCanvasTree(tree);
+    state.selectedId = null;
+    closeIdentify();
+    commit();
+  });
+  return b;
+}
+
+async function runIdentify() {
+  if (identifyBusy) return;
+  const pts = ((state.overlay && state.overlay.points) || []).filter(
+    (p) => Number.isFinite(p.f) && Number.isFinite(p.zr) && Number.isFinite(p.zi),
+  );
+  if (pts.length < 5) {
+    window.alert('识别需要一份带频率列的实测数据，先用“导入实测数据”载入。');
+    return;
+  }
+
+  const panel = $('identify-panel');
+  panel.hidden = false;
+  panel.textContent = '';
+
+  const head = el('div', 'id-head');
+  head.appendChild(el('h3', null, '候选电路'));
+  const closeBtn = el('button', 'btn small', '关闭');
+  closeBtn.addEventListener('click', closeIdentify);
+  head.appendChild(closeBtn);
+  panel.appendChild(head);
+
+  const status = el('p', 'id-status', '正在拟合…');
+  panel.appendChild(status);
+  const list = el('div', 'id-list');
+  panel.appendChild(list);
+
+  const btn = $('btn-identify');
+  const t0 = Date.now();
+  identifyBusy = true;
+  btn.disabled = true;
+  btn.textContent = '识别中…';
+
+  let res = null;
+  try {
+    // 一个模板一个模板地跑，每跑完一个让出一次事件循环，页面不会卡死
+    res = await identifyAsync(
+      pts.map((p) => p.f),
+      pts.map((p) => ({ zr: p.zr, zi: p.zi })),
+      {
+        onProgress(done, total, row) {
+          status.textContent = '正在拟合 ' + done + '/' + total
+            + (row ? '：' + row.label + ' ' + pctText(row.rms) : '');
+          if (row) list.appendChild(idRow(row, false));
+        },
+      },
+    );
+  } catch (err) {
+    status.textContent = '识别失败：' + err.message;
+    identifyBusy = false;
+    btn.disabled = false;
+    btn.textContent = '识别电路';
+    return;
+  }
+
+  identifyBusy = false;
+  btn.disabled = false;
+  btn.textContent = '识别电路';
+
+  status.textContent = pts.length + ' 个点 × ' + res.total + ' 个模板，'
+    + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒';
+  list.textContent = '';
+  for (const r of res.ranked) list.appendChild(idRow(r, Boolean(res.best) && r.id === res.best.id));
+  for (const r of res.rejected) if (!r.ok) list.appendChild(idRow(r, false));
+  // 结论放列表上面：一屏就能读到"最可能是什么"，不用滚到底
+  panel.insertBefore(el('p', 'id-note', res.note), list);
+}
+
 function bind() {
   $('btn-add').addEventListener('click', () => {
     const neu = createElement(state.circuit, 'R');
@@ -325,6 +432,7 @@ function bind() {
     applyAspect(chart.getAspect() === 'fill' ? 'equal' : 'fill');
   });
   $('btn-data').addEventListener('click', () => $('file-data').click());
+  $('btn-identify').addEventListener('click', runIdentify);
   $('btn-save').addEventListener('click', () => downloadJSON(state, 'nyquistpad.json'));
   $('btn-open').addEventListener('click', () => $('file-json').click());
   $('btn-reset').addEventListener('click', () => {
