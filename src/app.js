@@ -337,8 +337,15 @@ function idRow(row, best) {
   b.appendChild(el('span', 'id-name', row.label + ' · ' + row.name));
   b.appendChild(el('span', 'id-rms', pctText(row.rms) + ' · ' + row.k + ' 参数'));
   b.appendChild(el('span', 'id-circ', row.circuit));
+  // 没收敛的模板参数是空的，套上去只会画出空电路，直接禁掉
+  if (!row.ok) {
+    b.disabled = true;
+    b.title = row.label + ' 没有收敛，不能套用';
+    return b;
+  }
   b.title = '点击：把 ' + row.label + ' 和拟合出的参数装到画布';
   b.addEventListener('click', () => {
+    if (identifyBusy) return;
     const tree = buildEcm(row.id);
     setValues(tree, row.values);
     state.circuit = toCanvasTree(tree);

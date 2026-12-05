@@ -264,6 +264,7 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
 .id-row:hover { border-color: var(--accent); background: #f8fafc; }
 .id-row.best { border-color: var(--accent); background: #eff6ff; }
 .id-row.bad { opacity: 0.6; }
+.id-row:disabled { cursor: default; }
 .id-name { grid-area: name; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .id-rms { grid-area: rms; font: 11.5px ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; }
 .id-circ { grid-area: circ; font: 11px ui-monospace, Consolas, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
