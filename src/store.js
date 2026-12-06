@@ -68,7 +68,9 @@ export function deserialize(obj) {
   let overlay = null;
   if (obj.overlay && Array.isArray(obj.overlay.points) && obj.overlay.points.length) {
     const points = obj.overlay.points
-      .filter((p) => Array.isArray(p) && Number.isFinite(Number(p[1])) && Number.isFinite(Number(p[2])))
+      .filter((p) => Array.isArray(p)
+        && Number.isFinite(Number(p[0])) && Number(p[0]) > 0
+        && Number.isFinite(Number(p[1])) && Number.isFinite(Number(p[2])))
       .map((p) => ({ f: Number(p[0]), zr: Number(p[1]), zi: Number(p[2]) }));
     if (points.length) overlay = { name: obj.overlay.name || '实测', points };
   }

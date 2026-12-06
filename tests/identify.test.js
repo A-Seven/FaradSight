@@ -76,3 +76,20 @@ test('结论给出分频段残差', () => {
   assert.ok(res.note.includes('按频段'));
   console.log('  ' + res.note);
 });
+
+test('opts.keep 强制保留指定的离群点，droppedIdx 给出原始下标', () => {
+  const clean = synthetic('ecm1', [10, 500, 1e-6, 0.9], 0.002);
+  const dirty = clean.map((p) => ({ zr: p.zr, zi: p.zi }));
+  const bad = [20, 45];
+  for (const i of bad) dirty[i] = { zr: dirty[i].zr * 2.5 + 60, zi: dirty[i].zi * 0.2 - 40 };
+
+  const res = identify(FREQS, dirty);
+  assert.deepEqual(res.droppedIdx.slice().sort((a, b) => a - b), bad, 'droppedIdx 应指向原始数据');
+
+  const half = identify(FREQS, dirty, { keep: [bad[0]] });
+  assert.deepEqual(half.droppedIdx, [bad[1]], '只恢复一个点时另一个仍被剔除');
+
+  const all = identify(FREQS, dirty, { keep: bad });
+  assert.deepEqual(all.dropped, [], '全部恢复后不再剔除');
+  assert.equal(all.n, 71);
+});

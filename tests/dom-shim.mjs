@@ -78,6 +78,7 @@ export class El {
 }
 
 export const missing = [];
+export const windowListeners = {};
 export const registry = new Map();
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 // 连标签上的 hidden 属性一起认，否则 shim 里的浮层永远是"打开"的
@@ -109,12 +110,19 @@ globalThis.localStorage = localStorageShim;
 globalThis.window = globalThis;
 globalThis.devicePixelRatio = 1;
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
-globalThis.addEventListener = () => {};
+globalThis.addEventListener = (type, fn) => {
+  (windowListeners[type] || (windowListeners[type] = [])).push(fn);
+};
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.confirm = () => true;
 globalThis.alert = () => {};
 
 export function host(id) { return documentShim.getElementById(id); }
+
+// 派发 window 级事件（app 的 Ctrl+Z 监听靠它测）
+export function dispatchWindow(type, ev) {
+  for (const fn of windowListeners[type] || []) fn(ev);
+}
 
 export function all(root, pred, out = []) {
   for (const c of root.children) {

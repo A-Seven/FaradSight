@@ -217,6 +217,13 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
   cursor: pointer;
   color: var(--muted);
 }
+.legend .swatch.drop {
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.6px solid var(--danger);
+}
 
 .chart-hint {
   position: absolute;
@@ -265,6 +272,25 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
 .id-row.best { border-color: var(--accent); background: #eff6ff; }
 .id-row.bad { opacity: 0.6; }
 .id-row:disabled { cursor: default; }
+.id-drops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.id-drops-title { font-size: 11.5px; color: var(--danger); }
+.id-drop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: 11px ui-monospace, Consolas, monospace;
+  color: #7f1d1d;
+}
+.id-drop button { flex: none; }
 .id-name { grid-area: name; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .id-rms { grid-area: rms; font: 11.5px ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; }
 .id-circ { grid-area: circ; font: 11px ui-monospace, Consolas, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

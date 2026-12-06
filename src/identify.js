@@ -100,9 +100,26 @@ export function detectOutliers(freqs, data, opts = {}) {
 function prepare(freqs, data, opts) {
   const list = opts.ids ? ECM_LIBRARY.filter((t) => opts.ids.includes(t.id)) : ECM_LIBRARY;
   // 先剔离群点，后面的拟合、BIC、分段残差全部基于剩下的点
-  const ob = opts.outliers === false
+  let ob = opts.outliers === false
     ? { keep: data.map((_, i) => i), dropped: [] }
     : detectOutliers(freqs, data, opts.outlier);
+  // opts.keep：用户手动“恢复”的点，即使仍在阈值外也强制保留，用来复算
+  const forced = Array.isArray(opts.keep) ? opts.keep : [];
+  if (forced.length) {
+    const gone = new Set(ob.dropped);
+    let changed = false;
+    for (const i of forced) {
+      if (Number.isInteger(i) && i >= 0 && i < data.length && gone.has(i)) {
+        gone.delete(i);
+        changed = true;
+      }
+    }
+    if (changed) {
+      const keep = [];
+      for (let i = 0; i < data.length; i++) if (!gone.has(i)) keep.push(i);
+      ob = { keep, dropped: [...gone].sort((a, b) => a - b), threshold: ob.threshold };
+    }
+  }
   const usedF = ob.keep.map((i) => freqs[i]);
   const usedD = ob.keep.map((i) => data[i]);
   // 串联电阻不可能大于实测 Re 的最小值，这是一条硬约束，先把 ECM-1 那类无理解挡掉
@@ -116,6 +133,7 @@ function prepare(freqs, data, opts) {
     fitOpts,
     nAll: data.length,
     dropped: ob.dropped.map((i) => freqs[i]),
+    droppedIdx: ob.dropped.slice(),
     outlier: ob,
   };
 }
@@ -199,7 +217,8 @@ function finish(rows, ctx, opts) {
   const out = {
     ok: Boolean(best), best, ranked: good, accepted, rejected, ties, chosenBy,
     maxRms, noiseFloor, n, total: rows.length,
-    nAll: ctx.nAll, dropped: ctx.dropped, bands: best ? best.bands : null,
+    nAll: ctx.nAll, dropped: ctx.dropped, droppedIdx: ctx.outlier.dropped.slice(),
+    bands: best ? best.bands : null,
   };
   out.note = summarize(out);
   return out;

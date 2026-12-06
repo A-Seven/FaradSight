@@ -34,6 +34,7 @@ export function createChart(canvas, tip, opts) {
 
   let sim = [];
   let overlay = null;
+  let dropped = [];
   let screen = [];
   let screenOv = [];
   let view = null;
@@ -268,17 +269,34 @@ export function createChart(canvas, tip, opts) {
     ctx.clip();
 
     if (overlay && overlay.length) {
+      const dropSet = new Set(dropped);
       for (const p of overlay) {
         if (!Number.isFinite(p.zr) || !Number.isFinite(p.zi)) continue;
         const px = X(p.zr), py = Y(-p.zi);
         if (px < M.l - 40 || px > M.l + W + 40 || py < M.t - 40 || py > M.t + H + 40) continue;
-        screenOv.push({ x: px, y: py, p, kind: 'ov' });
-        ctx.beginPath();
-        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = '#ea580c';
-        ctx.globalAlpha = 0.85;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        const isDrop = dropSet.has(p);
+        screenOv.push({ x: px, y: py, p, kind: 'ov', dropped: isDrop });
+        if (isDrop) {
+          // 被识剔除的点：空心圈 + 叉号，一眼能和正常实测点区分开
+          ctx.strokeStyle = '#b91c1c';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(px, py, 4.6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(px - 2.4, py - 2.4);
+          ctx.lineTo(px + 2.4, py + 2.4);
+          ctx.moveTo(px + 2.4, py - 2.4);
+          ctx.lineTo(px - 2.4, py + 2.4);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#ea580c';
+          ctx.globalAlpha = 0.85;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
       }
     }
 
@@ -344,7 +362,8 @@ export function createChart(canvas, tip, opts) {
     const p = sp.p;
     const fTxt = Number.isFinite(p.f) ? p.f.toPrecision(4) + ' Hz' : '—';
     tip.style.display = 'block';
-    tip.textContent = 'f = ' + fTxt + ' ｜ Z′ = ' + p.zr.toPrecision(4) + ' ｜ −Z″ = ' + (-p.zi).toPrecision(4);
+    tip.textContent = (sp.dropped ? '离群点（识别时剔除）｜ ' : '')
+      + 'f = ' + fTxt + ' ｜ Z′ = ' + p.zr.toPrecision(4) + ' ｜ −Z″ = ' + (-p.zi).toPrecision(4);
     // 靠近右边/底边时翻到另一侧，提示框不越出画布
     const cw = canvas.clientWidth || 0;
     const ch = canvas.clientHeight || 0;
@@ -522,9 +541,10 @@ export function createChart(canvas, tip, opts) {
   wheelHost.addEventListener('wheel', onWheel, { passive: false });
 
   return {
-    setData(simData, overlayData) {
+    setData(simData, overlayData, droppedData) {
       sim = simData || [];
       overlay = overlayData || null;
+      dropped = droppedData || [];
       draw();
     },
     redraw: draw,

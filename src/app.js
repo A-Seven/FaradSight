@@ -29,6 +29,10 @@ const state = {
   cv: null,
   cvIndex: 0,
   cvPeaks: false,
+  // 识别时被剔除的离群点：叠在 Nyquist 图上，可在结果面板里逐个恢复
+  identifyKeep: [],
+  identifyDropped: [],
+  identifyDroppedIdx: [],
 };
 
 let chart = null;
@@ -37,6 +41,8 @@ let bodeChart = null;
 let cvChart = null;
 let saveTimer = 0;
 let aspectTouched = false;
+const undoStack = [];
+const redoStack = [];
 
 function applyAspect(mode) {
   chart.setAspect(mode);
@@ -81,6 +87,93 @@ function commit() {
   scheduleSave();
 }
 
+// ── 撤销 / 重做 ──
+// 电路树会被就地改（参数、插入、删除），所以快照必须深拷贝；扫频、实测曲线、极化/CV
+// 都是整体替换、从不就地修改，存引用即可，避免每次输入都复制上万个实测点。
+const HISTORY_MAX = 50;
+let pendingEdit = null;
+
+function cloneTree(node) {
+  if (typeof structuredClone === 'function') return structuredClone(node);
+  return JSON.parse(JSON.stringify(node));
+}
+
+function snapshot() {
+  return {
+    circuit: cloneTree(state.circuit),
+    sweep: state.sweep,
+    overlay: state.overlay,
+    polar: state.polar,
+    cv: state.cv,
+    cvIndex: state.cvIndex,
+    cvPeaks: state.cvPeaks,
+    mode: state.mode,
+    selectedId: state.selectedId,
+    identifyKeep: state.identifyKeep.slice(),
+  };
+}
+
+function refreshHistoryButtons() {
+  const u = $('btn-undo');
+  const r = $('btn-redo');
+  if (u) u.disabled = !undoStack.length;
+  if (r) r.disabled = !redoStack.length;
+}
+
+function clearIdentifyMarks() {
+  state.identifyKeep = [];
+  state.identifyDropped = [];
+  state.identifyDroppedIdx = [];
+}
+
+function pushHistory(snap) {
+  undoStack.push(snap || snapshot());
+  if (undoStack.length > HISTORY_MAX) undoStack.shift();
+  redoStack.length = 0;
+  refreshHistoryButtons();
+}
+
+function applySnapshot(s) {
+  state.circuit = s.circuit;
+  state.sweep = s.sweep;
+  state.overlay = s.overlay;
+  state.polar = s.polar;
+  state.cv = s.cv;
+  state.cvIndex = s.cvIndex;
+  state.cvPeaks = s.cvPeaks;
+  state.selectedId = s.selectedId;
+  state.identifyKeep = s.identifyKeep.slice();
+  state.identifyDropped = [];
+  state.identifyDroppedIdx = [];
+  pendingEdit = null;
+  syncSweepInputs();
+  setMode(s.mode);
+  scheduleSave();
+  refreshHistoryButtons();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  if (redoStack.length > HISTORY_MAX) redoStack.shift();
+  applySnapshot(undoStack.pop());
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  if (undoStack.length > HISTORY_MAX) undoStack.shift();
+  applySnapshot(redoStack.pop());
+}
+
+// 输入框连续打字只算一步：获得焦点时存快照，第一次 input 时才入栈
+function beginEdit(key) { pendingEdit = { key: key, snap: snapshot() }; }
+function noteEdit(key) {
+  if (!pendingEdit || pendingEdit.key !== key) return;
+  pushHistory(pendingEdit.snap);
+  pendingEdit = null;
+}
+
 function redrawOnly() {
   if (state.mode === 'cv') {
     renderCvSide();
@@ -103,7 +196,7 @@ function redrawOnly() {
   renderCircuitView();
   renderIssues();
   renderLegend();
-  chart.setData(state.sim, state.overlay ? state.overlay.points : null);
+  chart.setData(state.sim, state.overlay ? state.overlay.points : null, state.identifyDropped);
 }
 
 function renderCircuitView() {
@@ -160,7 +253,7 @@ function renderAll() {
   renderSide();
   renderIssues();
   renderLegend();
-  chart.setData(state.sim, state.overlay ? state.overlay.points : null);
+  chart.setData(state.sim, state.overlay ? state.overlay.points : null, state.identifyDropped);
 }
 
 function renderIssues() {
@@ -190,10 +283,22 @@ function renderLegend() {
     item.appendChild(el('span', null, '实测 ' + state.overlay.points.length + ' 点'));
     const rm = el('button', null, '移除');
     rm.addEventListener('click', () => {
+      pushHistory();
       state.overlay = null;
+      clearIdentifyMarks();
       commit();
     });
     item.appendChild(rm);
+    lg.appendChild(item);
+  }
+  if (state.overlay && state.identifyDropped.length) {
+    const item = el('div', 'item');
+    item.appendChild(el('span', 'swatch drop'));
+    item.appendChild(el('span', null, '剔除 ' + state.identifyDropped.length + ' 点'));
+    const back = el('button', null, '恢复');
+    back.title = '把这些点加回拟合，重新识别';
+    back.addEventListener('click', () => restoreDropped(state.identifyDroppedIdx.slice()));
+    item.appendChild(back);
     lg.appendChild(item);
   }
 }
@@ -220,10 +325,13 @@ function renderSide() {
   const nameWrap = el('div', 'field');
   nameWrap.appendChild(el('label', null, '名称'));
   const nameInput = el('input');
+  const nameKey = 'name:' + node.id;
   nameInput.type = 'text';
   nameInput.value = node.name;
   nameInput.spellcheck = false;
+  nameInput.addEventListener('focus', () => beginEdit(nameKey));
   nameInput.addEventListener('input', () => {
+    noteEdit(nameKey);
     node.name = nameInput.value || node.el;
     redrawOnly();
     scheduleSave();
@@ -244,6 +352,7 @@ function renderSide() {
     sel.appendChild(o);
   }
   sel.addEventListener('change', () => {
+    pushHistory();
     const fresh = createElement(state.circuit, sel.value);
     node.el = sel.value;
     node.params = Object.assign({}, fresh.params);
@@ -260,10 +369,13 @@ function renderSide() {
     const wrap = el('div', 'field');
     wrap.appendChild(el('label', null, d.label + (d.unit ? '  (' + d.unit + ')' : '')));
     const inp = el('input');
+    const pKey = 'param:' + node.id + ':' + d.key;
     inp.type = 'text';
     inp.spellcheck = false;
     inp.value = numText(node.params[d.key]);
+    inp.addEventListener('focus', () => beginEdit(pKey));
     inp.addEventListener('input', () => {
+      noteEdit(pKey);
       const v = Number(inp.value.trim());
       node.params[d.key] = Number.isFinite(v) ? v : NaN;
       inp.classList.toggle('bad', !Number.isFinite(v));
@@ -292,6 +404,7 @@ function renderSide() {
   for (const d of defs) {
     const b = el('button', 'btn', d[2]);
     b.addEventListener('click', () => {
+      pushHistory();
       const neu = insertRelative(state.circuit, node.id, d[0], d[1]);
       if (neu) {
         state.selectedId = neu.id;
@@ -306,6 +419,7 @@ function renderSide() {
   del.style.width = '100%';
   del.style.marginTop = '12px';
   del.addEventListener('click', () => {
+    pushHistory();
     removeNode(state.circuit, node.id);
     state.selectedId = null;
     commit();
@@ -399,6 +513,7 @@ function renderCvSide() {
   rm.style.width = '100%';
   rm.style.marginTop = '10px';
   rm.addEventListener('click', () => {
+    pushHistory();
     state.cv = null;
     state.cvIndex = 0;
     setMode('imp');
@@ -484,6 +599,7 @@ function renderPolarSide() {
   rm.style.width = '100%';
   rm.style.marginTop = '10px';
   rm.addEventListener('click', () => {
+    pushHistory();
     state.polar = null;
     setMode('imp');
     commit();
@@ -545,6 +661,8 @@ function loadCorData(name, text) {
     window.alert('读不出来：' + r.error);
     return false;
   }
+  pushHistory();
+  clearIdentifyMarks();
   // CV 的 E 会在两个顶点之间来回扫，恒电位极化的 E 基本不动，靠这个分流
   if (looksLikeCv(r)) {
     const analysis = analyzeCyclicVoltammetry(r.rows);
@@ -650,6 +768,7 @@ function idRow(row, best) {
   b.title = '点击：把 ' + row.label + ' 和拟合出的参数装到画布';
   b.addEventListener('click', () => {
     if (identifyBusy) return;
+    pushHistory();
     const tree = buildEcm(row.id);
     setValues(tree, row.values);
     state.circuit = toCanvasTree(tree);
@@ -658,6 +777,16 @@ function idRow(row, best) {
     commit();
   });
   return b;
+}
+
+// 恢复被剔除的点：记下下标，下一次识别时强制保留；面板和图上的标记一起清掉
+function restoreDropped(idxs) {
+  if (!idxs || !idxs.length) return;
+  for (const i of idxs) if (state.identifyKeep.indexOf(i) < 0) state.identifyKeep.push(i);
+  state.identifyDropped = [];
+  state.identifyDroppedIdx = [];
+  if (identifyBusy) return;
+  runIdentify();
 }
 
 async function runIdentify() {
@@ -699,6 +828,7 @@ async function runIdentify() {
       pts.map((p) => p.f),
       pts.map((p) => ({ zr: p.zr, zi: p.zi })),
       {
+        keep: state.identifyKeep.slice(),
         onProgress(done, total, row) {
           status.textContent = '正在拟合 ' + done + '/' + total
             + (row ? '：' + row.label + ' ' + pctText(row.rms) : '');
@@ -718,6 +848,10 @@ async function runIdentify() {
   btn.disabled = false;
   btn.textContent = '识别电路';
 
+  const dropIdx = Array.isArray(res.droppedIdx) ? res.droppedIdx.slice() : [];
+  state.identifyDroppedIdx = dropIdx;
+  state.identifyDropped = dropIdx.map((i) => pts[i]).filter(Boolean);
+
   const dropped = res.dropped && res.dropped.length ? '（剔除 ' + res.dropped.length + ' 个离群点）' : '';
   status.textContent = pts.length + ' 个点' + dropped + ' × ' + res.total + ' 个模板，'
     + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒';
@@ -726,10 +860,30 @@ async function runIdentify() {
   for (const r of res.rejected) if (!r.ok) list.appendChild(idRow(r, false));
   // 结论放列表上面：一屏就能读到"最可能是什么"，不用滚到底
   panel.insertBefore(el('p', 'id-note', res.note), list);
+  if (dropIdx.length) {
+    const box = el('div', 'id-drops');
+    box.appendChild(el('div', 'id-drops-title', '识别时剔除的 ' + dropIdx.length + ' 个点（不参与拟合）'));
+    for (const i of dropIdx) {
+      const p = pts[i];
+      if (!p) continue;
+      const row = el('div', 'id-drop');
+      row.appendChild(el('span', null,
+        p.f.toPrecision(4) + ' Hz ｜ Z′ ' + p.zr.toPrecision(3) + ' ｜ −Z″ ' + (-p.zi).toPrecision(3)));
+      const back = el('button', 'btn small', '恢复');
+      back.title = '把这个点加回拟合，重新识别';
+      back.addEventListener('click', () => restoreDropped([i]));
+      row.appendChild(back);
+      box.appendChild(row);
+    }
+    panel.insertBefore(box, list);
+  }
+  // 图上同步标出被剔除的点，图例里也给一键恢复
+  redrawOnly();
 }
 
 function bind() {
   $('btn-add').addEventListener('click', () => {
+    pushHistory();
     const neu = createElement(state.circuit, 'R');
     state.circuit.children.push(neu);
     state.selectedId = neu.id;
@@ -745,6 +899,8 @@ function bind() {
   });
   $('btn-data').addEventListener('click', () => $('file-data').click());
   $('btn-identify').addEventListener('click', runIdentify);
+  $('btn-undo').addEventListener('click', undo);
+  $('btn-redo').addEventListener('click', redo);
   $('tab-imp').addEventListener('click', () => { if (state.mode !== 'imp') setMode('imp'); });
   $('tab-pol').addEventListener('click', () => { if (state.mode !== 'pol') setMode('pol'); });
   $('tab-bode').addEventListener('click', () => { if (state.mode !== 'bode') setMode('bode'); });
@@ -763,6 +919,8 @@ function bind() {
   $('btn-open').addEventListener('click', () => $('file-json').click());
   $('btn-reset').addEventListener('click', () => {
     if (!window.confirm('重置为默认模板？当前电路和实测数据会丢失。')) return;
+    pushHistory();
+    clearIdentifyMarks();
     clearLocal();
     state.circuit = defaultCircuit();
     state.sweep = Object.assign({}, DEFAULT_SWEEP);
@@ -791,6 +949,8 @@ function bind() {
           if (!r.ok) {
             window.alert('读不出来：' + r.error);
           } else {
+            pushHistory();
+            clearIdentifyMarks();
             state.overlay = { name: f.name, points: r.points, note: r.note || '' };
             // 扫频范围跟着数据走，否则高频段（比如 2 MHz）根本没被画出来
             const withF = r.points.map((p) => p.f).filter((v) => Number.isFinite(v) && v > 0);
@@ -816,6 +976,8 @@ function bind() {
     try {
       const obj = JSON.parse(await f.text());
       const st = deserialize(obj);
+      pushHistory();
+      clearIdentifyMarks();
       state.circuit = st.circuit;
       state.sweep = st.sweep;
       state.overlay = st.overlay;
@@ -830,7 +992,9 @@ function bind() {
 
   let sweepTimer = 0;
   for (const id of ['fHigh', 'fLow', 'ppd']) {
+    $(id).addEventListener('focus', () => beginEdit('sweep'));
     $(id).addEventListener('input', () => {
+      noteEdit('sweep');
       clearTimeout(sweepTimer);
       sweepTimer = setTimeout(applySweep, 350);
     });
@@ -839,6 +1003,21 @@ function bind() {
   window.addEventListener('resize', () => {
     const c = activeChart();
     if (c) c.redraw();
+  });
+
+  // 输入框里的 Ctrl+Z 留给浏览器自己的文本撤销；焦点在画布/页面上时才走全局历史
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const t = e.target;
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')) return;
+    const k = String(e.key || '').toLowerCase();
+    if (k === 'z') {
+      if (e.preventDefault) e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+    } else if (k === 'y') {
+      if (e.preventDefault) e.preventDefault();
+      redo();
+    }
   });
 }
 
@@ -876,6 +1055,7 @@ function boot() {
   }
   bind();
   commit();
+  refreshHistoryButtons();
   requestAnimationFrame(() => {
     chart.redraw();
     if (window.ResizeObserver) {
