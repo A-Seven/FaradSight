@@ -63,6 +63,10 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/cor.js` CorrWare `.cor` 解析 + 极化关键量
 - `src/import-format.js` ZPlot / 表格解析
 - `src/store.js` localStorage + JSON
+- `src/dom.js` DOM helper（`$` / `el`）
+- `src/history.js` 撤销/重做历史栈
+- `src/files.js` 文件读取（`.cor` 按 Windows-1252）
+- `src/identify-view.js` 识别结果面板
 - `src/ecm-library.js` 13 个候选等效电路模板
 - `src/fit.js` 非线性最小二乘（LM + BIC）
 - `src/identify.js` 跑候选库、排序、出结论句

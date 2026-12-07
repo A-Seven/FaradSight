@@ -14,8 +14,10 @@ import { parseCorrWare, isCorrWare, analyzePolarization, pickScale, fmtScaled } 
 import { createPolarChart } from './polar-view.js';
 import { createBodeChart } from './bode.js';
 import { analyzeCyclicVoltammetry, looksLikeCv, createCvChart } from './cv.js';
-
-const $ = (id) => document.getElementById(id);
+import { $, el } from './dom.js';
+import { createHistory } from './history.js';
+import { createIdentifyView } from './identify-view.js';
+import { readTextFile } from './files.js';
 
 const state = {
   circuit: null,
@@ -41,8 +43,7 @@ let bodeChart = null;
 let cvChart = null;
 let saveTimer = 0;
 let aspectTouched = false;
-const undoStack = [];
-const redoStack = [];
+const history = createHistory({ snapshot, apply: applySnapshot });
 
 function applyAspect(mode) {
   chart.setAspect(mode);
@@ -51,13 +52,6 @@ function applyAspect(mode) {
     btn.textContent = mode === 'fill' ? '铺满' : '1:1';
     btn.classList.toggle('active', mode === 'fill');
   }
-}
-
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
 }
 
 function numText(v) {
@@ -88,11 +82,9 @@ function commit() {
 }
 
 // ── 撤销 / 重做 ──
+// 历史栈在 src/history.js；这里只决定快照里放什么、恢复时怎么重绘。
 // 电路树会被就地改（参数、插入、删除），所以快照必须深拷贝；扫频、实测曲线、极化/CV
 // 都是整体替换、从不就地修改，存引用即可，避免每次输入都复制上万个实测点。
-const HISTORY_MAX = 50;
-let pendingEdit = null;
-
 function cloneTree(node) {
   if (typeof structuredClone === 'function') return structuredClone(node);
   return JSON.parse(JSON.stringify(node));
@@ -116,8 +108,8 @@ function snapshot() {
 function refreshHistoryButtons() {
   const u = $('btn-undo');
   const r = $('btn-redo');
-  if (u) u.disabled = !undoStack.length;
-  if (r) r.disabled = !redoStack.length;
+  if (u) u.disabled = !history.canUndo();
+  if (r) r.disabled = !history.canRedo();
 }
 
 function clearIdentifyMarks() {
@@ -127,9 +119,7 @@ function clearIdentifyMarks() {
 }
 
 function pushHistory(snap) {
-  undoStack.push(snap || snapshot());
-  if (undoStack.length > HISTORY_MAX) undoStack.shift();
-  redoStack.length = 0;
+  history.push(snap);
   refreshHistoryButtons();
 }
 
@@ -145,7 +135,6 @@ function applySnapshot(s) {
   state.identifyKeep = s.identifyKeep.slice();
   state.identifyDropped = [];
   state.identifyDroppedIdx = [];
-  pendingEdit = null;
   syncSweepInputs();
   setMode(s.mode);
   scheduleSave();
@@ -153,25 +142,20 @@ function applySnapshot(s) {
 }
 
 function undo() {
-  if (!undoStack.length) return;
-  redoStack.push(snapshot());
-  if (redoStack.length > HISTORY_MAX) redoStack.shift();
-  applySnapshot(undoStack.pop());
+  history.undo();
+  refreshHistoryButtons();
 }
 
 function redo() {
-  if (!redoStack.length) return;
-  undoStack.push(snapshot());
-  if (undoStack.length > HISTORY_MAX) undoStack.shift();
-  applySnapshot(redoStack.pop());
+  history.redo();
+  refreshHistoryButtons();
 }
 
 // 输入框连续打字只算一步：获得焦点时存快照，第一次 input 时才入栈
-function beginEdit(key) { pendingEdit = { key: key, snap: snapshot() }; }
+function beginEdit(key) { history.beginEdit(key); }
 function noteEdit(key) {
-  if (!pendingEdit || pendingEdit.key !== key) return;
-  pushHistory(pendingEdit.snap);
-  pendingEdit = null;
+  history.noteEdit(key);
+  refreshHistoryButtons();
 }
 
 function redrawOnly() {
@@ -651,7 +635,7 @@ function setMode(next) {
           ? '悬停读数 · 残差 = (模型 − 实测)/|实测|'
           : '拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位';
   }
-  closeIdentify();
+  identifyView.close();
   renderAll();
 }
 
@@ -743,41 +727,19 @@ function applySweep() {
 
 let identifyBusy = false;
 
-const pctText = (v) => (Number.isFinite(v) ? (v * 100).toFixed(v * 100 < 1 ? 2 : 1) + '%' : '—');
-
-function closeIdentify() {
-  const p = $('identify-panel');
-  if (!p) return;
-  p.hidden = true;
-  p.textContent = '';
-}
-
-// 一行 = 一个模板。点一下就把这个模板和它拟合出的参数装到画布上。
-function idRow(row, best) {
-  const cls = 'id-row' + (best ? ' best' : '') + (row.ok ? '' : ' bad');
-  const b = el('button', cls);
-  b.appendChild(el('span', 'id-name', row.label + ' · ' + row.name));
-  b.appendChild(el('span', 'id-rms', pctText(row.rms) + ' · ' + row.k + ' 参数'));
-  b.appendChild(el('span', 'id-circ', row.circuit));
-  // 没收敛的模板参数是空的，套上去只会画出空电路，直接禁掉
-  if (!row.ok) {
-    b.disabled = true;
-    b.title = row.label + ' 没有收敛，不能套用';
-    return b;
-  }
-  b.title = '点击：把 ' + row.label + ' 和拟合出的参数装到画布';
-  b.addEventListener('click', () => {
-    if (identifyBusy) return;
+const identifyView = createIdentifyView({
+  isBusy: () => identifyBusy,
+  onApply(row) {
     pushHistory();
     const tree = buildEcm(row.id);
     setValues(tree, row.values);
     state.circuit = toCanvasTree(tree);
     state.selectedId = null;
-    closeIdentify();
+    identifyView.close();
     commit();
-  });
-  return b;
-}
+  },
+  onRestore(idxs) { restoreDropped(idxs); },
+});
 
 // 恢复被剔除的点：记下下标，下一次识别时强制保留；面板和图上的标记一起清掉
 function restoreDropped(idxs) {
@@ -799,21 +761,7 @@ async function runIdentify() {
     return;
   }
 
-  const panel = $('identify-panel');
-  panel.hidden = false;
-  panel.textContent = '';
-
-  const head = el('div', 'id-head');
-  head.appendChild(el('h3', null, '候选电路'));
-  const closeBtn = el('button', 'btn small', '关闭');
-  closeBtn.addEventListener('click', closeIdentify);
-  head.appendChild(closeBtn);
-  panel.appendChild(head);
-
-  const status = el('p', 'id-status', '正在拟合…');
-  panel.appendChild(status);
-  const list = el('div', 'id-list');
-  panel.appendChild(list);
+  identifyView.open();
 
   const btn = $('btn-identify');
   const t0 = Date.now();
@@ -829,15 +777,11 @@ async function runIdentify() {
       pts.map((p) => ({ zr: p.zr, zi: p.zi })),
       {
         keep: state.identifyKeep.slice(),
-        onProgress(done, total, row) {
-          status.textContent = '正在拟合 ' + done + '/' + total
-            + (row ? '：' + row.label + ' ' + pctText(row.rms) : '');
-          if (row) list.appendChild(idRow(row, false));
-        },
+        onProgress(done, total, row) { identifyView.progress(done, total, row); },
       },
     );
   } catch (err) {
-    status.textContent = '识别失败：' + err.message;
+    identifyView.fail(err.message);
     identifyBusy = false;
     btn.disabled = false;
     btn.textContent = '识别电路';
@@ -852,31 +796,9 @@ async function runIdentify() {
   state.identifyDroppedIdx = dropIdx;
   state.identifyDropped = dropIdx.map((i) => pts[i]).filter(Boolean);
 
-  const dropped = res.dropped && res.dropped.length ? '（剔除 ' + res.dropped.length + ' 个离群点）' : '';
-  status.textContent = pts.length + ' 个点' + dropped + ' × ' + res.total + ' 个模板，'
-    + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒';
-  list.textContent = '';
-  for (const r of res.ranked) list.appendChild(idRow(r, Boolean(res.best) && r.id === res.best.id));
-  for (const r of res.rejected) if (!r.ok) list.appendChild(idRow(r, false));
-  // 结论放列表上面：一屏就能读到"最可能是什么"，不用滚到底
-  panel.insertBefore(el('p', 'id-note', res.note), list);
-  if (dropIdx.length) {
-    const box = el('div', 'id-drops');
-    box.appendChild(el('div', 'id-drops-title', '识别时剔除的 ' + dropIdx.length + ' 个点（不参与拟合）'));
-    for (const i of dropIdx) {
-      const p = pts[i];
-      if (!p) continue;
-      const row = el('div', 'id-drop');
-      row.appendChild(el('span', null,
-        p.f.toPrecision(4) + ' Hz ｜ Z′ ' + p.zr.toPrecision(3) + ' ｜ −Z″ ' + (-p.zi).toPrecision(3)));
-      const back = el('button', 'btn small', '恢复');
-      back.title = '把这个点加回拟合，重新识别';
-      back.addEventListener('click', () => restoreDropped([i]));
-      row.appendChild(back);
-      box.appendChild(row);
-    }
-    panel.insertBefore(box, list);
-  }
+  identifyView.finish({
+    res, pts, dropIdx, pointCount: pts.length, seconds: (Date.now() - t0) / 1000,
+  });
   // 图上同步标出被剔除的点，图例里也给一键恢复
   redrawOnly();
 }
@@ -936,32 +858,26 @@ function bind() {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
     try {
-      if (/\.cor$/i.test(f.name)) {
-        // CorrWare 用 Windows-1252，不能按 UTF-8 读
-        const buf = await f.arrayBuffer();
-        loadCorData(f.name, new TextDecoder('windows-1252').decode(buf));
+      const text = await readTextFile(f);
+      if (/\.cor$/i.test(f.name) || isCorrWare(text)) {
+        loadCorData(f.name, text);
       } else {
-        const text = await f.text();
-        if (isCorrWare(text)) {
-          loadCorData(f.name, text);
+        const r = parseImpedanceText(text);
+        if (!r.ok) {
+          window.alert('读不出来：' + r.error);
         } else {
-          const r = parseImpedanceText(text);
-          if (!r.ok) {
-            window.alert('读不出来：' + r.error);
-          } else {
-            pushHistory();
-            clearIdentifyMarks();
-            state.overlay = { name: f.name, points: r.points, note: r.note || '' };
-            // 扫频范围跟着数据走，否则高频段（比如 2 MHz）根本没被画出来
-            const withF = r.points.map((p) => p.f).filter((v) => Number.isFinite(v) && v > 0);
-            if (withF.length) {
-              state.sweep.fHigh = Math.max.apply(null, withF);
-              state.sweep.fLow = Math.min.apply(null, withF);
-              syncSweepInputs();
-            }
-            if (state.mode !== 'imp') setMode('imp');
-            commit();
+          pushHistory();
+          clearIdentifyMarks();
+          state.overlay = { name: f.name, points: r.points, note: r.note || '' };
+          // 扫频范围跟着数据走，否则高频段（比如 2 MHz）根本没被画出来
+          const withF = r.points.map((p) => p.f).filter((v) => Number.isFinite(v) && v > 0);
+          if (withF.length) {
+            state.sweep.fHigh = Math.max.apply(null, withF);
+            state.sweep.fLow = Math.min.apply(null, withF);
+            syncSweepInputs();
           }
+          if (state.mode !== 'imp') setMode('imp');
+          commit();
         }
       }
     } catch (err) {
@@ -974,7 +890,7 @@ function bind() {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
     try {
-      const obj = JSON.parse(await f.text());
+      const obj = JSON.parse(await readTextFile(f));
       const st = deserialize(obj);
       pushHistory();
       clearIdentifyMarks();
