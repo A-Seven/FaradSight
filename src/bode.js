@@ -1,6 +1,6 @@
 // Bode 视图：|Z|–f、−φ–f、残差–f 三块，共用一条对数频率轴。
 // 目的是诊断：频率轴显式展开，高频的小结构（Nyquist 上只有几个像素）在这里按 decade 均匀分到宽度。
-import { niceTicks, fmtTick } from './axis.js';
+import { niceTicks, fmtTick, fmtLogLabel } from './axis.js';
 
 export function createBodeChart(canvas, tip, opts) {
   const o = opts || {};
@@ -92,17 +92,33 @@ export function createBodeChart(canvas, tip, opts) {
 
     ctx.font = '11px system-ui, "Microsoft YaHei", sans-serif';
 
-    // 频率轴按整 decade 打刻度，跨几个量级时比等分数好看
-    const decTicks = (lo, hi) => {
+    // 频率轴：跨两个以上 decade 时按 10^n 标注，并补 2..9 的次刻度
+    const decadeTicks = (lo, hi) => {
       const out = [];
       for (let d = Math.ceil(lo); d <= Math.floor(hi); d++) out.push(d);
-      return out.length >= 3 ? out : niceTicks(lo, hi, 6);
+      return out;
     };
-    const xt = decTicks(lx0, lx1);
+    const decades = decadeTicks(lx0, lx1);
+    const logAxis = decades.length >= 2;
+    const xt = logAxis ? decades : niceTicks(lx0, lx1, 6);
+    const minorXt = [];
+    if (logAxis) {
+      for (let d = Math.floor(lx0); d <= Math.ceil(lx1); d++) {
+        for (let m = 2; m <= 9; m++) {
+          const t = d + Math.log10(m);
+          if (t > lx0 && t < lx1) minorXt.push(t);
+        }
+      }
+    }
+    const xLabel = (t) => (logAxis ? fmtLogLabel(t) : fmtTick(Math.pow(10, t), 0.1));
     for (const panel of panels) {
       ctx.strokeStyle = '#eef2f7';
       ctx.lineWidth = 1;
-      const yt = panel.log ? decTicks(panel.lo, panel.hi) : niceTicks(panel.lo, panel.hi, 4);
+      let yt = niceTicks(panel.lo, panel.hi, 4);
+      if (panel.log) {
+        const dts = decadeTicks(panel.lo, panel.hi);
+        if (dts.length >= 3) yt = dts;
+      }
       for (const v of yt) {
         const y = Y(panel, v);
         ctx.beginPath();
@@ -134,11 +150,26 @@ export function createBodeChart(canvas, tip, opts) {
       }
     }
 
-    // 底部的频率刻度
+    // 底部的频率刻度：主刻度向外画长线并标 10^n，decade 内补短线
+    const axisY = panels[2].y + panels[2].h;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const t of minorXt) {
+      const x = X(t);
+      ctx.moveTo(x, axisY);
+      ctx.lineTo(x, axisY + 3);
+    }
+    for (const t of xt) {
+      const x = X(t);
+      ctx.moveTo(x, axisY);
+      ctx.lineTo(x, axisY + 6);
+    }
+    ctx.stroke();
     ctx.fillStyle = '#94a3b8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    for (const t of xt) ctx.fillText(fmtTick(Math.pow(10, t), 0.1) + '', X(t), panels[2].y + panels[2].h + 8);
+    for (const t of xt) ctx.fillText(xLabel(t), X(t), axisY + 8);
     ctx.fillStyle = '#64748b';
     ctx.textBaseline = 'bottom';
     ctx.fillText('f (Hz)', M.l + W / 2, geo.h - 6);

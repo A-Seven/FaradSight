@@ -73,7 +73,10 @@ function recompute() {
 
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveLocal(state), 400);
+  saveTimer = setTimeout(() => {
+    saveTimer = 0;
+    saveLocal(state);
+  }, 400);
 }
 
 function commit() {
@@ -83,8 +86,8 @@ function commit() {
 
 // ── 撤销 / 重做 ──
 // 历史栈在 src/history.js；这里只决定快照里放什么、恢复时怎么重绘。
-// 电路树会被就地改（参数、插入、删除），所以快照必须深拷贝；扫频、实测曲线、极化/CV
-// 都是整体替换、从不就地修改，存引用即可，避免每次输入都复制上万个实测点。
+// 电路树会被就地改（参数、插入、删除），扫频也可能被导入流程就地改，所以两者都要复制；
+// 实测曲线、极化/CV 是整体替换、从不就地修改，存引用即可，避免复制上万个点。
 function cloneTree(node) {
   if (typeof structuredClone === 'function') return structuredClone(node);
   return JSON.parse(JSON.stringify(node));
@@ -93,7 +96,7 @@ function cloneTree(node) {
 function snapshot() {
   return {
     circuit: cloneTree(state.circuit),
-    sweep: state.sweep,
+    sweep: { ...state.sweep },
     overlay: state.overlay,
     polar: state.polar,
     cv: state.cv,
@@ -102,6 +105,8 @@ function snapshot() {
     mode: state.mode,
     selectedId: state.selectedId,
     identifyKeep: state.identifyKeep.slice(),
+    identifyDropped: state.identifyDropped.slice(),
+    identifyDroppedIdx: state.identifyDroppedIdx.slice(),
   };
 }
 
@@ -133,8 +138,8 @@ function applySnapshot(s) {
   state.cvPeaks = s.cvPeaks;
   state.selectedId = s.selectedId;
   state.identifyKeep = s.identifyKeep.slice();
-  state.identifyDropped = [];
-  state.identifyDroppedIdx = [];
+  state.identifyDropped = (s.identifyDropped || []).slice();
+  state.identifyDroppedIdx = (s.identifyDroppedIdx || []).slice();
   syncSweepInputs();
   setMode(s.mode);
   scheduleSave();
@@ -645,8 +650,6 @@ function loadCorData(name, text) {
     window.alert('读不出来：' + r.error);
     return false;
   }
-  pushHistory();
-  clearIdentifyMarks();
   // CV 的 E 会在两个顶点之间来回扫，恒电位极化的 E 基本不动，靠这个分流
   if (looksLikeCv(r)) {
     const analysis = analyzeCyclicVoltammetry(r.rows);
@@ -654,14 +657,22 @@ function loadCorData(name, text) {
       window.alert('这条曲线拆不出循环：' + analysis.error);
       return false;
     }
+    pushHistory();
+    clearIdentifyMarks();
     state.cv = { name: name, rows: r.rows, meta: r.meta, analysis: analysis };
     state.cvIndex = 0;
+    state.polar = null;
     setMode('cv');
     commit();
     return true;
   }
   const analysis = analyzePolarization(r.rows);
+  pushHistory();
+  clearIdentifyMarks();
   state.polar = { name: name, rows: r.rows, meta: r.meta, analysis: analysis };
+  state.cv = null;
+  state.cvIndex = 0;
+  state.cvPeaks = false;
   setMode('pol');
   commit();
   if (!analysis.ok) window.alert('极化数据读到了，但算不出稳态：' + analysis.error);
@@ -718,6 +729,8 @@ function applySweep() {
     $('issues').appendChild(el('div', 'err', '✖ 扫频设置不合法：需要 f 高 > f 低 > 0，点数 > 0'));
     return;
   }
+  if (hi === state.sweep.fHigh && lo === state.sweep.fLow && ppd === state.sweep.perDecade) return;
+  noteEdit('sweep');
   state.sweep = { fHigh: hi, fLow: lo, perDecade: ppd };
   redrawOnly();
   scheduleSave();
@@ -744,6 +757,7 @@ const identifyView = createIdentifyView({
 // 恢复被剔除的点：记下下标，下一次识别时强制保留；面板和图上的标记一起清掉
 function restoreDropped(idxs) {
   if (!idxs || !idxs.length) return;
+  pushHistory();
   for (const i of idxs) if (state.identifyKeep.indexOf(i) < 0) state.identifyKeep.push(i);
   state.identifyDropped = [];
   state.identifyDroppedIdx = [];
@@ -848,6 +862,9 @@ function bind() {
     state.sweep = Object.assign({}, DEFAULT_SWEEP);
     state.overlay = null;
     state.polar = null;
+    state.cv = null;
+    state.cvIndex = 0;
+    state.cvPeaks = false;
     state.selectedId = null;
     setMode('imp');
     syncSweepInputs();
@@ -869,11 +886,18 @@ function bind() {
           pushHistory();
           clearIdentifyMarks();
           state.overlay = { name: f.name, points: r.points, note: r.note || '' };
+          state.polar = null;
+          state.cv = null;
+          state.cvIndex = 0;
+          state.cvPeaks = false;
           // 扫频范围跟着数据走，否则高频段（比如 2 MHz）根本没被画出来
           const withF = r.points.map((p) => p.f).filter((v) => Number.isFinite(v) && v > 0);
           if (withF.length) {
-            state.sweep.fHigh = Math.max.apply(null, withF);
-            state.sweep.fLow = Math.min.apply(null, withF);
+            state.sweep = {
+              ...state.sweep,
+              fHigh: Math.max.apply(null, withF),
+              fLow: Math.min.apply(null, withF),
+            };
             syncSweepInputs();
           }
           if (state.mode !== 'imp') setMode('imp');
@@ -897,6 +921,10 @@ function bind() {
       state.circuit = st.circuit;
       state.sweep = st.sweep;
       state.overlay = st.overlay;
+      state.polar = null;
+      state.cv = null;
+      state.cvIndex = 0;
+      state.cvPeaks = false;
       state.selectedId = null;
       syncSweepInputs();
       commit();
@@ -910,15 +938,23 @@ function bind() {
   for (const id of ['fHigh', 'fLow', 'ppd']) {
     $(id).addEventListener('focus', () => beginEdit('sweep'));
     $(id).addEventListener('input', () => {
-      noteEdit('sweep');
       clearTimeout(sweepTimer);
       sweepTimer = setTimeout(applySweep, 350);
+    });
+    $(id).addEventListener('change', () => {
+      clearTimeout(sweepTimer);
+      applySweep();
     });
   }
 
   window.addEventListener('resize', () => {
     const c = activeChart();
     if (c) c.redraw();
+  });
+  window.addEventListener('pagehide', () => {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    saveLocal(state);
   });
 
   // 输入框里的 Ctrl+Z 留给浏览器自己的文本撤销；焦点在画布/页面上时才走全局历史

@@ -15,6 +15,15 @@ export function niceTicks(min, max, count) {
   return out;
 }
 
+const SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+
+// 对数轴主刻度：-1 -> 10⁻¹
+export function fmtLogLabel(exp) {
+  let out = '10';
+  for (const ch of String(exp)) out += SUP[ch] || ch;
+  return out;
+}
+
 export function fmtTick(v, step) {
   if (v === 0) return '0';
   const a = Math.abs(v);
