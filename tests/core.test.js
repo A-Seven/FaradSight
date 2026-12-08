@@ -5,7 +5,7 @@ import {
   group, createElement, evalZ, defaultCircuit,
   insertRelative, removeNode, validate,
 } from '../src/circuit.js';
-import { sweepFreqs } from '../src/sweep.js';
+import { MAX_SWEEP_POINTS, sweepFreqs, sweepPointCount } from '../src/sweep.js';
 
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 const nearZ = (z, re, im, tol = 1e-6) => {
@@ -57,6 +57,9 @@ test('Wo 低频是电容 C = T/R，实部趋于 R/3', () => {
 test('扫频：1e6 → 1e-1，10 点/decade', () => {
   const f = sweepFreqs({ fHigh: 1e6, fLow: 1e-1, perDecade: 10 });
   assert.equal(f.length, 71);
+  assert.equal(sweepPointCount({ fHigh: 1e6, fLow: 1e-1, perDecade: 10 }), 71);
+  const capped = sweepFreqs({ fHigh: 1e6, fLow: 1e-1, perDecade: 1e6 });
+  assert.equal(capped.length, MAX_SWEEP_POINTS, '异常大的点数应被压到上限');
   nearZ({ re: f[0], im: 0 }, 1e6, 0, 1e-12);
   nearZ({ re: f[f.length - 1], im: 0 }, 1e-1, 0, 1e-12);
   for (let i = 1; i < f.length; i++) assert.ok(f[i] < f[i - 1]);

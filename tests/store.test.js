@@ -5,6 +5,7 @@ import {
 } from '../src/store.js';
 import { defaultCircuit } from '../src/circuit.js';
 import { TYPES } from '../src/elements.js';
+import { MAX_SWEEP_POINTS, sweepPointCount } from '../src/sweep.js';
 
 function memoryStorage() {
   const m = new Map();
@@ -81,6 +82,14 @@ test('deserialize：扫频缺失或非法时用默认值', () => {
     sweep: { fHigh: -1, fLow: 'x', perDecade: 0 },
   });
   assert.deepEqual(st2.sweep, DEFAULT_SWEEP);
+  const st3 = deserialize({
+    format: 'faradsight',
+    circuit: { kind: 'series', children: [] },
+    sweep: { fHigh: 1e6, fLow: 1e-1, perDecade: 1e9 },
+  });
+  assert.ok(sweepPointCount(st3.sweep) <= MAX_SWEEP_POINTS, '过大的 perDecade 应压到上限内');
+  assert.equal(st3.sweep.fHigh, 1e6);
+  assert.equal(st3.sweep.fLow, 1e-1);
 });
 
 test('deserialize：实测点里的坏行被丢掉，全坏则 overlay 为 null', () => {
@@ -125,6 +134,15 @@ test('deserialize：拒收非本程序文件、缺 circuit、未知元件/节点
     () => deserialize({ format: 'faradsight', circuit: { kind: 'weird', children: [] } }),
     /未知节点类型/,
   );
+  const v2 = serialize(baseState());
+  v2.version = 2;
+  assert.throws(() => deserialize(v2), /版本 2 过新/);
+  const badVer = serialize(baseState());
+  badVer.version = 'x';
+  assert.throws(() => deserialize(badVer), /版本不合法/);
+  const noVer = serialize(baseState());
+  delete noVer.version;
+  assert.equal(deserialize(noVer).sweep.fHigh, 2e6, '旧文件没有 version 时按 1 处理');
 });
 
 test('saveLocal / loadLocal / clearLocal：本地存储往返 + 旧键迁移', () => {

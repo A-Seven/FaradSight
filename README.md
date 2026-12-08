@@ -52,7 +52,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 
 - `src/elements.js` 元件阻抗
 - `src/circuit.js` 树求值 / 插入 / 删除 / 校验
-- `src/sweep.js` 对数扫频
+- `src/sweep.js` 对数扫频（上限 20000 点）
 - `src/layout.js` 电路图自动布局
 - `src/circuit-view.js` SVG 渲染
 - `src/nyquist.js` Canvas 图表（1:1 / 铺满、1/2/5 刻度、悬停读数、缩放平移）

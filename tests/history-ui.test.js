@@ -28,6 +28,15 @@ test('撤销/重做：加、删、改参数都能回退，Ctrl+Z 等效', async 
   assert.equal(app.__getState().sweep.fHigh, 1e6);
   host('fHigh').value = '1e6';
 
+  // 扫频点数超过上限应被拒绝，且不写历史
+  host('ppd').dispatch('focus');
+  host('ppd').value = '1000000';
+  host('ppd').dispatch('change');
+  assert.match(host('issues').children[0].textContent, /上限 20000/);
+  assert.equal(app.__getState().sweep.perDecade, 10, '超上限不应改状态');
+  assert.equal(host('btn-undo').disabled, true, '超上限不应产生历史步');
+  host('ppd').value = '10';
+
   // CV 分析失败的导入不应写历史，也不应清掉识别标记
   const badCv = [
     'CORRW ASCII',

@@ -2,7 +2,7 @@ import { TYPES, TYPE_KEYS, fmtNum } from './elements.js';
 import {
   createElement, defaultCircuit, insertRelative, removeNode, validate, evaluate, findPath,
 } from './circuit.js';
-import { sweepFreqs } from './sweep.js';
+import { MAX_SWEEP_POINTS, sweepFreqs, sweepPointCount } from './sweep.js';
 import { renderCircuit } from './circuit-view.js';
 import { createChart } from './nyquist.js';
 import { parseImpedanceText } from './import-format.js';
@@ -727,6 +727,12 @@ function applySweep() {
   if (!(hi > 0) || !(lo > 0) || !(hi > lo) || !(ppd > 0)) {
     $('issues').textContent = '';
     $('issues').appendChild(el('div', 'err', '✖ 扫频设置不合法：需要 f 高 > f 低 > 0，点数 > 0'));
+    return;
+  }
+  if (sweepPointCount({ fHigh: hi, fLow: lo, perDecade: ppd }) > MAX_SWEEP_POINTS) {
+    $('issues').textContent = '';
+    $('issues').appendChild(el('div', 'err',
+      `✖ 扫频点太多（上限 ${MAX_SWEEP_POINTS}）：请减小频率范围或每 decade 点数`));
     return;
   }
   if (hi === state.sweep.fHigh && lo === state.sweep.fLow && ppd === state.sweep.perDecade) return;

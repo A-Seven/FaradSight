@@ -1,9 +1,11 @@
 import { TYPES } from './elements.js';
 import { nextId, resetIds } from './circuit.js';
+import { MAX_SWEEP_POINTS, sweepPointCount } from './sweep.js';
 
 const KEY = 'faradsight:v1';
 const LEGACY_KEY = 'nyquistpad:v1'; // 旧版 NyquistPad 的存储键，只读，用于一次性迁移
 
+export const FORMAT_VERSION = 1;
 export const DEFAULT_SWEEP = { fHigh: 1e6, fLow: 1e-1, perDecade: 10 };
 
 function strip(node) {
@@ -16,7 +18,7 @@ function strip(node) {
 export function serialize(state) {
   return {
     format: 'faradsight',
-    version: 1,
+    version: FORMAT_VERSION,
     sweep: {
       fHigh: state.sweep.fHigh,
       fLow: state.sweep.fLow,
@@ -54,17 +56,32 @@ function rebuild(node) {
 export function deserialize(obj) {
   // 兼容旧版 NyquistPad 导出的 JSON
   if (!obj || (obj.format !== 'faradsight' && obj.format !== 'nyquistpad')) throw new Error('不是 FaradSight 文件');
+  // 旧版 nyquistpad 没有 version，按 1 处理；比当前新的文件拒绝，避免静默读错。
+  const version = obj.version == null ? FORMAT_VERSION : Number(obj.version);
+  if (!Number.isInteger(version) || version < 1) throw new Error('文件版本不合法');
+  if (version > FORMAT_VERSION) throw new Error(`文件版本 ${version} 过新，当前只支持 ${FORMAT_VERSION}`);
   if (!obj.circuit) throw new Error('缺少 circuit 字段');
   resetIds();
   let root = rebuild(obj.circuit);
   if (root.kind === 'element') root = { kind: 'series', id: nextId('s'), children: [root] };
   if (root.kind === 'parallel') root = { kind: 'series', id: nextId('s'), children: [root] };
   const sw = obj.sweep || {};
-  const sweep = {
-    fHigh: Number(sw.fHigh) > 0 ? Number(sw.fHigh) : DEFAULT_SWEEP.fHigh,
-    fLow: Number(sw.fLow) > 0 ? Number(sw.fLow) : DEFAULT_SWEEP.fLow,
-    perDecade: Number(sw.perDecade) > 0 ? Number(sw.perDecade) : DEFAULT_SWEEP.perDecade,
+  const fHigh = Number(sw.fHigh);
+  const fLow = Number(sw.fLow);
+  const ppd = Number(sw.perDecade);
+  let sweep = {
+    fHigh: Number.isFinite(fHigh) && fHigh > 0 ? fHigh : DEFAULT_SWEEP.fHigh,
+    fLow: Number.isFinite(fLow) && fLow > 0 ? fLow : DEFAULT_SWEEP.fLow,
+    perDecade: Number.isFinite(ppd) && ppd > 0 ? ppd : DEFAULT_SWEEP.perDecade,
   };
+  if (!(sweep.fHigh > sweep.fLow)) sweep = { ...DEFAULT_SWEEP };
+  // 旧文件/损坏文件里的超大 perDecade 不能把页面卡死：保留频率范围，降低密度到上限内。
+  if (sweepPointCount(sweep) > MAX_SWEEP_POINTS) {
+    const decades = Math.log10(sweep.fHigh) - Math.log10(sweep.fLow);
+    const fit = Math.floor((MAX_SWEEP_POINTS - 1) / decades);
+    sweep.perDecade = Number.isFinite(fit) && fit >= 1 ? fit : DEFAULT_SWEEP.perDecade;
+    if (sweepPointCount(sweep) > MAX_SWEEP_POINTS) sweep = { ...DEFAULT_SWEEP };
+  }
   let overlay = null;
   if (obj.overlay && Array.isArray(obj.overlay.points) && obj.overlay.points.length) {
     const points = obj.overlay.points
