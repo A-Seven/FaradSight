@@ -67,6 +67,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/history.js` 撤销/重做历史栈
 - `src/files.js` 文件读取（`.cor` 按 Windows-1252）
 - `src/identify-view.js` 识别结果面板
+- `src/notices.js` 右上角非阻塞提示（替代 alert）
 - `src/ecm-library.js` 13 个候选等效电路模板
 - `src/fit.js` 非线性最小二乘（LM + BIC）
 - `src/identify.js` 跑候选库、排序、出结论句

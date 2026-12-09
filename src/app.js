@@ -18,6 +18,7 @@ import { $, el } from './dom.js';
 import { createHistory } from './history.js';
 import { createIdentifyView } from './identify-view.js';
 import { readTextFile } from './files.js';
+import { notice } from './notices.js';
 
 const state = {
   circuit: null,
@@ -647,14 +648,14 @@ function setMode(next) {
 function loadCorData(name, text) {
   const r = parseCorrWare(text);
   if (!r.ok) {
-    window.alert('读不出来：' + r.error);
+    notice('读不出来：' + r.error);
     return false;
   }
   // CV 的 E 会在两个顶点之间来回扫，恒电位极化的 E 基本不动，靠这个分流
   if (looksLikeCv(r)) {
     const analysis = analyzeCyclicVoltammetry(r.rows);
     if (!analysis.ok) {
-      window.alert('这条曲线拆不出循环：' + analysis.error);
+      notice('这条曲线拆不出循环：' + analysis.error);
       return false;
     }
     pushHistory();
@@ -675,7 +676,7 @@ function loadCorData(name, text) {
   state.cvPeaks = false;
   setMode('pol');
   commit();
-  if (!analysis.ok) window.alert('极化数据读到了，但算不出稳态：' + analysis.error);
+  if (!analysis.ok) notice('极化数据读到了，但算不出稳态：' + analysis.error, { kind: 'warn' });
   return true;
 }
 
@@ -777,7 +778,7 @@ async function runIdentify() {
     (p) => Number.isFinite(p.f) && Number.isFinite(p.zr) && Number.isFinite(p.zi),
   );
   if (pts.length < 5) {
-    window.alert('识别需要一份带频率列的实测数据，先用“导入实测数据”载入。');
+    notice('识别需要一份带频率列的实测数据，先用“导入实测数据”载入。', { kind: 'warn' });
     return;
   }
 
@@ -887,7 +888,7 @@ function bind() {
       } else {
         const r = parseImpedanceText(text);
         if (!r.ok) {
-          window.alert('读不出来：' + r.error);
+          notice('读不出来：' + r.error);
         } else {
           pushHistory();
           clearIdentifyMarks();
@@ -911,7 +912,7 @@ function bind() {
         }
       }
     } catch (err) {
-      window.alert('读取失败：' + err.message);
+      notice('读取失败：' + err.message);
     }
     ev.target.value = '';
   });
@@ -935,7 +936,7 @@ function bind() {
       syncSweepInputs();
       commit();
     } catch (err) {
-      window.alert('打开失败：' + err.message);
+      notice('打开失败：' + err.message);
     }
     ev.target.value = '';
   });

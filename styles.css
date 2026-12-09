@@ -388,3 +388,52 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
   }
 }
 
+/* 非阻塞提示：固定在顶栏下方，不占布局，所有模式下都可见 */
+.notices {
+  position: fixed;
+  top: 64px;
+  right: 14px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 28px));
+  pointer-events: none;
+}
+.notice {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--danger);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+  font-size: 12.5px;
+  line-height: 1.5;
+  animation: notice-in 0.16s ease-out;
+}
+.notice-warn { border-left-color: var(--warn); }
+.notice-text { flex: 1; min-width: 0; word-break: break-word; }
+.notice-x {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 2px;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.notice-x:hover { color: var(--ink); }
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice { animation: none; }
+}
+

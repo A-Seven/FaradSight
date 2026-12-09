@@ -48,14 +48,17 @@ test('撤销/重做：加、删、改参数都能回退，Ctrl+Z 等效', async 
     '0.020\t1.2E-6\t2.0',
   ].join('\r\n');
   const bytes = new Uint8Array([...badCv].map((c) => c.charCodeAt(0)));
-  const alerts = [];
-  globalThis.alert = (m) => alerts.push(String(m));
+  let alertCalled = false;
+  globalThis.alert = () => { alertCalled = true; };
   host('file-data').dispatch('change', {
     target: { files: [{ name: 'bad.cv.cor', arrayBuffer: async () => bytes }], value: '' },
   });
   await new Promise((r) => setTimeout(r, 30));
   globalThis.alert = () => {};
-  assert.match(alerts[alerts.length - 1] || '', /拆不出循环/, '应走到 CV 分析失败，而不是解析失败');
+  const notes = host('notices').children;
+  assert.equal(alertCalled, false, '不该再弹阻塞对话框');
+  assert.match(notes[notes.length - 1].querySelector('.notice-text').textContent,
+    /拆不出循环/, '应走到 CV 分析失败，而不是解析失败');
   assert.equal(host('btn-undo').disabled, true, 'CV 分析失败不应留下历史步');
   assert.equal(app.__getState().cv, null);
   assert.equal(app.__getState().mode, 'imp');
