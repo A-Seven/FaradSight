@@ -19,6 +19,7 @@ import { createHistory } from './history.js';
 import { createIdentifyView } from './identify-view.js';
 import { readTextFile } from './files.js';
 import { notice } from './notices.js';
+import { isChiText, parseChiText } from './chi-text.js';
 
 const state = {
   circuit: null,
@@ -646,7 +647,8 @@ function setMode(next) {
 }
 
 function loadCorData(name, text) {
-  const r = parseCorrWare(text);
+  // CHI 文本导出只有 E、I 两列，没有时间列，由 chi-text.js 按扫速补出 t
+  const r = isChiText(text) ? parseChiText(text) : parseCorrWare(text);
   if (!r.ok) {
     notice('读不出来：' + r.error);
     return false;
@@ -883,7 +885,7 @@ function bind() {
     if (!f) return;
     try {
       const text = await readTextFile(f);
-      if (/\.cor$/i.test(f.name) || isCorrWare(text)) {
+      if (/\.cor$/i.test(f.name) || isCorrWare(text) || isChiText(text)) {
         loadCorData(f.name, text);
       } else {
         const r = parseImpedanceText(text);

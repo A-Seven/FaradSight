@@ -6,6 +6,6 @@
   "description": "Draw an equivalent circuit, get a Nyquist plot.",
   "scripts": {
     "start": "python -m http.server 8000",
-    "test": "node tests/core.test.js && node tests/format.test.js && node tests/fit.test.js && node tests/identify.test.js && node tests/identify-ui.test.js && node tests/polar.test.js && node tests/polar-ui.test.js && node tests/bode-ui.test.js && node tests/cv.test.js && node tests/cv-ui.test.js && node tests/chart.test.mjs && node tests/store.test.js && node tests/history-ui.test.js && node tests/ui-smoke.mjs"
+    "test": "node tests/core.test.js && node tests/format.test.js && node tests/fit.test.js && node tests/identify.test.js && node tests/identify-ui.test.js && node tests/polar.test.js && node tests/polar-ui.test.js && node tests/bode-ui.test.js && node tests/chi-text.test.js && node tests/cv.test.js && node tests/cv-ui.test.js && node tests/chart.test.mjs && node tests/store.test.js && node tests/history-ui.test.js && node tests/ui-smoke.mjs"
   }
 }

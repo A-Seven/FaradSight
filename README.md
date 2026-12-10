@@ -20,7 +20,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 
 不要双击 `index.html`：ES modules 在 `file://` 下会被 CORS 拦掉，必须走 http。
 
-没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（58 条）。
+没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（63 条）。
 
 ## 用法
 
@@ -32,7 +32,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - 顶部“导入实测数据”支持 ZPlot `.z`（ZPLOT2 ASCII）、ZView `.txt`、CSV，或粘贴三列数字。
 - 顶部“识别电路”：拿导入的实测数据在 13 个候选等效电路里挑最可能的（归一化残差 + BIC 排序），点一行就把该电路和拟合出的参数装到画布；识别时剔除的离群点在图上标红，面板里可恢复。
 - 顶部“↶ 撤销 / ↷ 重做”（Ctrl+Z / Ctrl+Shift+Z）回退改参数、插入、删除和导入；连续打字只算一步。
-- 顶部页签 **Nyquist / Bode / 极化 I–t / CV**：阻抗三张图共用一套电路；导入 CorrWare `.cor` 时按数据自动进极化或 CV 视图。
+- 顶部页签 **Nyquist / Bode / 极化 I–t / CV**：阻抗三张图共用一套电路；导入 CorrWare `.cor` 时按数据自动进极化或 CV 视图；辰华 CHI 的文本导出（`Potential/V, Current/A` 两列 `.txt`）也按内容自动分流。
 - 右上「1:1 / 铺满」切换比例：宽屏默认 1:1（等比例），窄屏默认铺满；判断半圆形状前切回 1:1。
 - “保存 JSON / 打开 JSON”换机器用；日常改动自动保存 localStorage（只存电路、扫频、阻抗实测点；极化 / CV 数据不保存）。
 
@@ -62,6 +62,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/cv.js` 循环伏安：拆扫描段、圈统计、I–E 图
 - `src/cor.js` CorrWare `.cor` 解析 + 极化关键量
 - `src/import-format.js` ZPlot / 表格解析
+- `src/chi-text.js` 辰华 CHI 文本导出解析（补时间列）
 - `src/store.js` localStorage + JSON
 - `src/dom.js` DOM helper（`$` / `el`）
 - `src/history.js` 撤销/重做历史栈
