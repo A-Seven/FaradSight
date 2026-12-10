@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "E:\Guan\project\FaradSight\.tmp_extract.py", line 8, in <module>
-    print(json.dumps({"pages": len(out), "data": out}, ensure_ascii=False))
-    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-UnicodeEncodeError: 'gbk' codec can't encode character '\xb5' in position 2422: illegal multibyte sequence

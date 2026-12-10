@@ -22,3 +22,21 @@ PLAN.md
 Thumbs.db
 desktop.ini
 *.log
+
+# 编辑器 / 系统残留
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.bak
+*.orig
+*.rej
+
+# Python 本地环境（tools/ 下的脚本用）
+.venv/
+venv/
+
+# 根目录临时文件（.tmp_* 导出、抓取中间产物）
+.tmp_*
+*.tmp
