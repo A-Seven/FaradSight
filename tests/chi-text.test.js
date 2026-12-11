@@ -44,3 +44,26 @@ test('parseChiText 数值行太少也报错', () => {
   assert.equal(r.ok, false);
   assert.match(r.error, /行数值/);
 });
+
+// VersaStudio 的文本导出：首行就是表头、TAB 分隔，没有参数区也没有时间列
+const VS_ROWS = [2.0068, 2.0075, 2.0082, 2.0089, 2.0096, 2.0103, 2.011, 2.0117, 2.0124, 2.0131];
+const VS_TEXT = 'Potential (V)\tCurrent (A)\t\n'
+  + VS_ROWS.map((e, i) => e.toFixed(4) + '\t' + (-7.8e-4 + i * 1e-6).toFixed(9) + '\t').join('\n');
+
+test('isChiText 也认 VersaStudio 的「Potential (V) / Current (A)」表头', () => {
+  assert.equal(isChiText(VS_TEXT), true);
+  assert.equal(isChiText('Potential (V)\tPotential (V)\n2.0\t2.1\n'), false, '缺 Current 列不算');
+});
+
+test('parseChiText 读 VersaStudio 文本：没有扫速就按点序号记时', () => {
+  const r = parseChiText(VS_TEXT);
+  assert.equal(r.ok, true);
+  assert.equal(r.rows.length, VS_ROWS.length);
+  assert.ok(Math.abs(r.rows[0].e - 2.0068) < 1e-9);
+  assert.deepEqual(r.meta.columns, ['Potential (V)', 'Current (A)']);
+  assert.equal(r.meta.source, 'E/I 文本');
+  assert.equal(r.meta.timeIsIndex, true);
+  assert.equal(r.meta.scanRate, undefined, '没有 Scan Rate 就不该编一个出来');
+  assert.equal(r.meta.date, '', '表头就是首行时别把表头当日期');
+  assert.equal(r.rows[3].t, 3);
+});

@@ -450,7 +450,12 @@ function renderCvSide() {
   add('点数', String(cv.rows.length));
   add('圈数', String(a.cycles.length));
   add('E 范围', a.eMin.toFixed(3) + ' ~ ' + a.eMax.toFixed(3) + ' V');
-  if (Number.isFinite(a.rate)) add('扫速', (a.rate * 1000).toFixed(2) + ' mV/s');
+  if (meta.timeIsIndex) {
+    // 只有 E、I 两列又没写扫速时，时间轴是按点序号折的，算出来的「扫速」没有意义
+    add('扫速', '未知（文本没有时间列）');
+  } else if (Number.isFinite(a.rate)) {
+    add('扫速', (a.rate * 1000).toFixed(2) + ' mV/s');
+  }
   add('电流单位', unit);
   body.appendChild(grid);
 
