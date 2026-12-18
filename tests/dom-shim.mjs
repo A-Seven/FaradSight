@@ -53,6 +53,7 @@ export class El {
   getAttribute(k) { return this.attrs[k]; }
   addEventListener(t, fn) { (this.listeners[t] || (this.listeners[t] = [])).push(fn); }
   dispatch(t, ev) { for (const fn of this.listeners[t] || []) fn(ev || { stopPropagation() {}, target: this }); }
+  click() { this.dispatch('click', { stopPropagation() {}, target: this }); }
   remove() {
     if (!this.parentElement) return;
     const i = this.parentElement.children.indexOf(this);

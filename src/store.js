@@ -126,13 +126,17 @@ export function clearLocal() {
   } catch (e) {}
 }
 
-export function downloadJSON(state, filename) {
-  const blob = new Blob([JSON.stringify(serialize(state), null, 2)], { type: 'application/json' });
+export function downloadText(text, filename, mime = 'text/plain') {
+  const blob = new Blob([text], { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = filename || 'faradsight.json';
+  a.download = filename || 'faradsight.txt';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function downloadJSON(state, filename) {
+  downloadText(JSON.stringify(serialize(state), null, 2), filename || 'faradsight.json', 'application/json');
 }

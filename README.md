@@ -20,7 +20,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 
 不要双击 `index.html`：ES modules 在 `file://` 下会被 CORS 拦掉，必须走 http。
 
-没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（66 条）。
+没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（68 条）。
 
 ## 用法
 
@@ -35,6 +35,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - 顶部页签 **Nyquist / Bode / 极化 I–t / CV**：阻抗三张图共用一套电路；导入 CorrWare `.cor` 时按数据自动进极化或 CV 视图；E、I 两列的文本导出（CHI 的 `Potential/V, Current/A`，或 VersaStudio 的 `Potential (V) / Current (A)`）也按内容自动分流；后者没有时间列，扫速显示为未知。
 - 右上「1:1 / 铺满」切换比例：宽屏默认 1:1（等比例），窄屏默认铺满；判断半圆形状前切回 1:1。
 - “保存 JSON / 打开 JSON”换机器用；日常改动自动保存 localStorage（只存电路、扫频、阻抗实测点；极化 / CV 数据不保存）。
+- 顶部「导出拟合 TXT」：把当前电路在实测频率上的拟合曲线（实测与拟合的 Z′/Z″、残差、是否参与拟合）连同电路和参数导出为制表符 TXT，可直接再导入。
 
 ## 支持的元件
 
@@ -63,7 +64,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/cor.js` CorrWare `.cor` 解析 + 极化关键量
 - `src/import-format.js` ZPlot / 表格解析
 - `src/chi-text.js` E、I 两列文本导出解析（CHI / VersaStudio，有扫速才补时间列）
-- `src/store.js` localStorage + JSON
+- `src/store.js` localStorage + JSON/文本下载
 - `src/dom.js` DOM helper（`$` / `el`）
 - `src/history.js` 撤销/重做历史栈
 - `src/files.js` 文件读取（`.cor` 按 Windows-1252）
@@ -72,3 +73,4 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/ecm-library.js` 13 个候选等效电路模板
 - `src/fit.js` 非线性最小二乘（LM + BIC）
 - `src/identify.js` 跑候选库、排序、出结论句
+- `src/export-fit.js` 拟合数据与参数导出为 TXT

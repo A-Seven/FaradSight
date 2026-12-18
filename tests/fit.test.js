@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { buildEcm } from '../src/ecm-library.js';
 import { evaluate } from '../src/circuit.js';
 import { fitAuto, paramsOf, setValues } from '../src/fit.js';
+import { buildFitText } from '../src/export-fit.js';
+import { parseImpedanceText } from '../src/import-format.js';
 
 const FREQS = Array.from({ length: 71 }, (_, i) => 1e6 * Math.pow(10, -i / 10));
 const sample = (tree) => evaluate(tree, FREQS).map((p) => ({ zr: p.zr, zi: p.zi }));
@@ -69,4 +71,29 @@ test('带 0.5% 噪声时 BIC 选中真模板', () => {
   fits.forEach((f) => console.log(show(f.id, f.r)));
   const best = fits.reduce((a, b) => (b.r.bic < a.r.bic ? b : a));
   assert.equal(best.id, 'ecm13', 'BIC 应选中最简单的真模板，实际选中 ' + best.id);
+});
+
+test('拟合文本导出：参数、实测/拟合列、剔除标记完整，且能再导入', () => {
+  const tree = buildEcm('ecm13');
+  setValues(tree, [20, 2e-4, 0.82]);
+  const freqs = [1e5, 1e4, 1e3, 1e2, 10];
+  const zs = evaluate(tree, freqs);
+  const points = zs.map((p, i) => ({ f: p.f, zr: p.zr * (1 + i * 1e-4), zi: p.zi * (1 - i * 1e-4) }));
+  const text = buildFitText({ circuit: tree, points, dropped: [points[2]], name: 'demo.z' });
+  assert.match(text, /# source: demo\.z/);
+  assert.match(text, /# circuit: Rs—Q1/);
+  assert.match(text, /#   Rs\.R = 20 Ω/);
+  assert.match(text, /# normalized RMS \(used points\):/);
+  const lines = text.split('\n');
+  const header = lines.find((l) => l.startsWith('Freq(Hz)'));
+  assert.ok(header, '应有表头');
+  const rows = lines.slice(lines.indexOf(header) + 1).filter(Boolean);
+  assert.equal(rows.length, 5);
+  assert.equal(rows[1].split('\t').at(-1), '1');
+  assert.equal(rows[2].split('\t').at(-1), '0');
+  const back = parseImpedanceText(text);
+  assert.equal(back.ok, true, '拟合 TXT 应能再导入：' + back.error);
+  assert.equal(back.points.length, 5);
+  assert.ok(Math.abs(back.points[0].zr - points[0].zr) < 1e-6 * Math.abs(points[0].zr));
+  assert.ok(Math.abs(back.points[0].zi - points[0].zi) < 1e-6 * Math.abs(points[0].zi));
 });

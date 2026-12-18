@@ -6,10 +6,11 @@ import { MAX_SWEEP_POINTS, sweepFreqs, sweepPointCount } from './sweep.js';
 import { renderCircuit } from './circuit-view.js';
 import { createChart } from './nyquist.js';
 import { parseImpedanceText } from './import-format.js';
-import { deserialize, saveLocal, loadLocal, clearLocal, downloadJSON, DEFAULT_SWEEP } from './store.js';
+import { deserialize, saveLocal, loadLocal, clearLocal, downloadJSON, downloadText, DEFAULT_SWEEP } from './store.js';
 import { buildEcm, toCanvasTree } from './ecm-library.js';
 import { identifyAsync } from './identify.js';
 import { setValues } from './fit.js';
+import { buildFitText } from './export-fit.js';
 import { parseCorrWare, isCorrWare, analyzePolarization, pickScale, fmtScaled } from './cor.js';
 import { createPolarChart } from './polar-view.js';
 import { createBodeChart } from './bode.js';
@@ -831,6 +832,36 @@ async function runIdentify() {
   redrawOnly();
 }
 
+function exportFitText() {
+  const pts = ((state.overlay && state.overlay.points) || []).filter(
+    (p) => Number.isFinite(p.f) && Number.isFinite(p.zr) && Number.isFinite(p.zi),
+  );
+  if (pts.length < 2) {
+    notice('没有可导出的拟合数据：先导入带频率列的实测数据。', { kind: 'warn' });
+    return;
+  }
+  if (state.mode !== 'imp' && state.mode !== 'bode') {
+    notice('拟合导出只对阻抗谱有效，请切回 Nyquist 或 Bode 视图。', { kind: 'warn' });
+    return;
+  }
+  const issues = validate(state.circuit);
+  if (issues.errors.length) {
+    notice('电路有错误，无法导出拟合数据：' + issues.errors[0], { kind: 'warn' });
+    return;
+  }
+  const src = (state.overlay && state.overlay.name) || 'fit';
+  const base = src.replace(/\.[^.]+$/, '') || 'fit';
+  const filename = base + '-fit.txt';
+  const text = buildFitText({
+    circuit: state.circuit,
+    points: pts,
+    dropped: state.identifyDropped,
+    name: state.overlay && state.overlay.name,
+  });
+  downloadText(text, filename, 'text/plain;charset=utf-8');
+  notice('已导出拟合数据：' + filename);
+}
+
 function bind() {
   $('btn-add').addEventListener('click', () => {
     pushHistory();
@@ -866,6 +897,7 @@ function bind() {
     $('btn-pol-log').classList.toggle('active', on);
   });
   $('btn-save').addEventListener('click', () => downloadJSON(state, 'faradsight.json'));
+  $('btn-export-fit').addEventListener('click', exportFitText);
   $('btn-open').addEventListener('click', () => $('file-json').click());
   $('btn-reset').addEventListener('click', () => {
     if (!window.confirm('重置为默认模板？当前电路和实测数据会丢失。')) return;

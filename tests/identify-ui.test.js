@@ -57,3 +57,46 @@ test('识别电路：13 个模板排名 → 点一行把电路和参数装到画
   assert.ok(svg, '画布应重绘出 SVG');
   assert.ok(all(svg, (c) => c.attrs['data-id']).length >= 3, '画布上应有多个元件');
 });
+
+test('导出拟合 TXT：Blob 里带参数头和实测/拟合数据列', async () => {
+  const app = await bootApp();
+  const st = app.__getState();
+  st.mode = 'imp';
+  st.overlay = {
+    name: 'demo.z',
+    points: [
+      { f: 1000, zr: 10, zi: -5 },
+      { f: 100, zr: 20, zi: -10 },
+      { f: 10, zr: 30, zi: -15 },
+    ],
+    note: '',
+  };
+  st.identifyDropped = [];
+  let blob = null;
+  let anchor = null;
+  const origCreate = globalThis.document.createElement;
+  const origCreateURL = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = (b) => { blob = b; return 'blob:test'; };
+  URL.revokeObjectURL = () => {};
+  globalThis.document.createElement = (tag) => {
+    const n = origCreate(tag);
+    if (String(tag).toLowerCase() === 'a') anchor = n;
+    return n;
+  };
+  try {
+    host('btn-export-fit').dispatch('click');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(blob, '应创建 Blob');
+    assert.equal(anchor.download, 'demo-fit.txt');
+    const text = await blob.text();
+    assert.match(text, /# FaradSight fit export/);
+    assert.match(text, /# circuit: /);
+    assert.match(text, /Freq\(Hz\)\tZ'\(meas\)\tZ''\(meas\)\tZ'\(fit\)/);
+    assert.equal(text.split('\n').filter((l) => l && !l.startsWith('#') && !l.startsWith('Freq')).length, 3);
+  } finally {
+    globalThis.document.createElement = origCreate;
+    URL.createObjectURL = origCreateURL;
+    URL.revokeObjectURL = origRevoke;
+  }
+});
