@@ -11,7 +11,7 @@ import { buildEcm, toCanvasTree } from './ecm-library.js';
 import { identifyAsync } from './identify.js';
 import { fitModel, setValues } from './fit.js';
 import { buildFitText } from './export-fit.js';
-import { parseCorrWare, isCorrWare, analyzePolarization, pickScale, fmtScaled } from './cor.js';
+import { parseCorrWare, isCorrWare, analyzePolarization, polarUnitScale, pickScale, fmtScaled } from './cor.js';
 import { createPolarChart } from './polar-view.js';
 import { createBodeChart } from './bode.js';
 import { analyzeCyclicVoltammetry, looksLikeCv, createCvChart } from './cv.js';
@@ -182,7 +182,7 @@ function redrawOnly() {
   }
   if (state.mode === 'pol') {
     renderSide();
-    if (polarChart) polarChart.setData(state.polar);
+    if (polarChart) polarChart.setData(polarDisplay(state.polar));
     return;
   }
   recompute();
@@ -240,7 +240,7 @@ function renderAll() {
   }
   if (state.mode === 'pol') {
     renderSide();
-    if (polarChart) polarChart.setData(state.polar);
+    if (polarChart) polarChart.setData(polarDisplay(state.polar));
     return;
   }
   recompute();
@@ -530,6 +530,25 @@ function fmtDur(t) {
   return (a >= 10 ? t.toFixed(0) : t.toFixed(1)) + ' s';
 }
 
+function polarDisplay(pol) {
+  if (!pol) return null;
+  const meta = pol.meta || {};
+  const sc = polarUnitScale(meta, pol.unit);
+  const rows = sc.factor === 1
+    ? (pol.rows || [])
+    : (pol.rows || []).map((r) => Object.assign({}, r, { i: r.i * sc.factor }));
+  let analysis = pol.analysis;
+  if (analysis && analysis.ok && sc.factor !== 1) {
+    analysis = Object.assign({}, analysis, {
+      i0: analysis.i0 * sc.factor,
+      iss: analysis.iss * sc.factor,
+      i0Candidates: Array.isArray(analysis.i0Candidates)
+        ? analysis.i0Candidates.map((c) => Object.assign({}, c, { i: c.i * sc.factor }))
+        : analysis.i0Candidates,
+    });
+  }
+  return { name: pol.name, rows, meta: Object.assign({}, meta, { unit: sc.unit }), analysis };
+}
 function renderPolarSide() {
   const body = $('side-body');
   body.textContent = '';
@@ -537,6 +556,12 @@ function renderPolarSide() {
 
   const pol = state.polar;
   if (!pol) {
+    const unitBtn = $('btn-pol-unit');
+    if (unitBtn) {
+      unitBtn.textContent = 'A';
+      unitBtn.disabled = true;
+      unitBtn.title = '导入极化数据后可切换 A / A/cm²';
+    }
     body.appendChild(el('p', 'side-hint',
       '还没有载入极化数据。点顶栏「导入实测数据」，选 CorrWare 的 .cor 文件（恒电位极化、LSV 都能读）。'));
     body.appendChild(el('p', 'side-hint',
@@ -544,9 +569,19 @@ function renderPolarSide() {
     return;
   }
 
-  const rows = pol.rows || [];
-  const meta = pol.meta || {};
-  const a = pol.analysis || { ok: false, error: '没有分析结果' };
+  const disp = polarDisplay(pol);
+  const unitBtn = $('btn-pol-unit');
+  if (unitBtn) {
+    const sc = polarUnitScale(pol.meta || {}, pol.unit);
+    unitBtn.textContent = disp.meta.unit;
+    unitBtn.disabled = !sc.canConvert;
+    unitBtn.title = sc.canConvert
+      ? '按文件 Surface Area 在 A 与 A/cm² 之间切换'
+      : '文件没有可用的 Surface Area，保持原单位';
+  }
+  const rows = disp.rows;
+  const meta = disp.meta;
+  const a = disp.analysis || { ok: false, error: '没有分析结果' };
   let maxAbs = 0;
   for (const r of rows) {
     const v = Math.abs(r.i);
@@ -563,29 +598,56 @@ function renderPolarSide() {
   add('文件', pol.name);
   add('点数 / 时长', rows.length + ' / ' + fmtDur(a.ok ? a.dur : 0));
   if (Number.isFinite(meta.potential)) add('电位', (meta.potential * 1000).toFixed(0) + ' mV');
+  if (Number.isFinite(meta.area) && meta.area > 0) add('面积', fmtNum(meta.area) + ' cm²');
   add('电流单位', unit);
   if (a.ok) {
     add('I₀', fmtScaled(a.i0, sc.k) + ' ' + unit);
     add('Iss', fmtScaled(a.iss, sc.k) + ' ' + unit);
     add('Iss / I₀', (a.ratio * 100).toFixed(1) + '%');
     add('末段漂移', (a.drift * 100).toFixed(2) + '%');
+    add('末段线性变化', (a.tailTrend * 100).toFixed(2) + '%');
+    add('末段平缓', a.tailFlat ? '✔ 已趋平' : '✘ 仍在变');
     add('稳态', a.steady ? '✔ 已稳定' : '✘ 还在变');
     if (a.t90 !== null) add('进入 ±10% 带', fmtDur(a.t90));
   }
   body.appendChild(grid);
 
+  if (a.ok && Array.isArray(a.i0Candidates) && a.i0Candidates.length > 1) {
+    const field = el('div', 'field');
+    field.appendChild(el('label', null, 'I₀ 取点'));
+    const pick = el('select');
+    for (const c of a.i0Candidates) {
+      const opt = el('option', null,
+        '第 ' + (c.index + 1) + ' 点 · t=' + fmtDur(c.t - a.t0) + ' · I=' + fmtScaled(c.i, sc.k) + ' ' + unit);
+      opt.value = String(c.index);
+      if (c.index === a.i0Index) opt.selected = true;
+      pick.appendChild(opt);
+    }
+    pick.addEventListener('change', () => {
+      const idx = Number(pick.value) || 0;
+      state.polar = Object.assign({}, state.polar, {
+        analysis: analyzePolarization(state.polar.rows, { i0Index: idx }),
+      });
+      renderAll();
+    });
+    field.appendChild(pick);
+    body.appendChild(field);
+  }
+
   if (!a.ok) {
     body.appendChild(el('p', 'side-hint', '这条曲线算不出稳态：' + a.error));
   } else if (a.steady) {
     body.appendChild(el('p', 'id-note',
-      '电流在 ' + fmtDur(a.dur) + ' 内从 I₀ 衰减到 Iss，末段 10% 只变化 '
-      + (Math.abs(a.drift) * 100).toFixed(2) + '%，可以按稳态读。Iss/I₀ = '
+      '电流在 ' + fmtDur(a.dur) + ' 内从 I₀ 衰减到 Iss，末段 10% 前后窗变化 '
+      + (Math.abs(a.drift) * 100).toFixed(2) + '%，窗内线性变化 '
+      + (Math.abs(a.tailTrend) * 100).toFixed(2) + '%，可以按稳态读。Iss/I₀ = '
       + (a.ratio * 100).toFixed(1) + '%。'));
     body.appendChild(el('p', 'side-hint',
       '迁移数还要配合极化前后的 EIS：R₀ 和 R_ss 从 .z 拟合出来才能算 t₊，这里只给电流本身。'));
   } else {
     body.appendChild(el('p', 'id-note',
-      '末段 10% 还在变化 ' + (Math.abs(a.drift) * 100).toFixed(2) + '%，看起来还没到稳态，'
+      '末段 10% 前后窗变化 ' + (Math.abs(a.drift) * 100).toFixed(2) + '%，窗内线性变化 '
+      + (Math.abs(a.tailTrend) * 100).toFixed(2) + '%，看起来还没到稳态，'
       + 'Iss 只能当参考；把极化时间拉长再看。'));
   }
 
@@ -646,6 +708,13 @@ function setMode(next) {
     fitBtn.disabled = mode !== 'imp';
     fitBtn.title = mode === 'imp' ? '' : '拟合当前电路需要阻抗谱视图';
   }
+  const exportBtn = $('btn-export-fit');
+  if (exportBtn) {
+    exportBtn.disabled = mode !== 'imp';
+    exportBtn.title = mode === 'imp'
+      ? '当前电路在实测频率上的拟合曲线、残差和参数，导出为制表符 TXT'
+      : '拟合导出需要 Nyquist 阻抗谱';
+  }
   const hint = $('chart-hint');
   if (hint) {
     hint.textContent = mode === 'pol'
@@ -687,7 +756,7 @@ function loadCorData(name, text) {
   const analysis = analyzePolarization(r.rows);
   pushHistory();
   clearIdentifyMarks();
-  state.polar = { name: name, rows: r.rows, meta: r.meta, analysis: analysis };
+  state.polar = { name: name, rows: r.rows, meta: r.meta, analysis: analysis, unit: r.meta.unit };
   state.cv = null;
   state.cvIndex = 0;
   state.cvPeaks = false;
@@ -906,8 +975,8 @@ function exportFitText() {
     notice('没有可导出的拟合数据：先导入带频率列的实测数据。', { kind: 'warn' });
     return;
   }
-  if (state.mode !== 'imp' && state.mode !== 'bode') {
-    notice('拟合导出只对阻抗谱有效，请切回 Nyquist 或 Bode 视图。', { kind: 'warn' });
+  if (state.mode !== 'imp') {
+    notice('拟合导出只支持 Nyquist 阻抗谱视图，请切回 Nyquist。', { kind: 'warn' });
     return;
   }
   const issues = validate(state.circuit);
@@ -963,6 +1032,15 @@ function bind() {
     const on = !polarChart.getLog();
     polarChart.setLog(on);
     $('btn-pol-log').classList.toggle('active', on);
+  });
+  $('btn-pol-unit').addEventListener('click', () => {
+    const pol = state.polar;
+    if (!pol) return;
+    const sc = polarUnitScale(pol.meta || {}, pol.unit);
+    if (!sc.canConvert) return;
+    const next = sc.unit === 'A' ? 'A/cm²' : 'A';
+    state.polar = Object.assign({}, pol, { unit: next });
+    renderAll();
   });
   $('btn-save').addEventListener('click', () => downloadJSON(state, 'faradsight.json'));
   $('btn-export-fit').addEventListener('click', exportFitText);

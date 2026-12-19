@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createChart } from '../src/nyquist.js';
+import { clampTip } from '../src/dom.js';
 
 function makeCtx() {
   const target = { font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textAlign: '', textBaseline: '', globalAlpha: 1 };
@@ -100,4 +101,17 @@ test('自动视野包住全部数据点', () => {
   const v = chart.getAutoView();
   assert.ok(v.x0 <= 10 && v.x1 >= 300, 'x 应覆盖 10..300，实际 ' + v.x0 + '..' + v.x1);
   assert.ok(v.y0 <= 0 && v.y1 >= 200, 'y 应覆盖 0..200，实际 ' + v.y0 + '..' + v.y1);
+});
+
+test('悬停读数框靠右/靠下时自动收进画布', () => {
+  const canvas = { clientWidth: 800, clientHeight: 600, getBoundingClientRect: () => ({ width: 800, height: 600 }) };
+  const tip = { style: { left: '700px', top: '300px' }, offsetWidth: 200, offsetHeight: 40 };
+  clampTip(tip, canvas);
+  assert.ok(parseFloat(tip.style.left) + 200 <= 800 - 6, '右边界应收进画布，left=' + tip.style.left);
+  assert.ok(parseFloat(tip.style.top) <= 600 - 6, '下边界应收进画布，top=' + tip.style.top);
+  assert.ok(parseFloat(tip.style.top) - 40 >= 4, '视觉上边界不应被裁掉，top=' + tip.style.top);
+  const tip2 = { style: { left: '10px', top: '20px' }, offsetWidth: 100, offsetHeight: 30 };
+  clampTip(tip2, canvas);
+  assert.ok(parseFloat(tip2.style.top) - 30 >= 4, '靠近顶边时应放到下方，top=' + tip2.style.top);
+  assert.ok(parseFloat(tip2.style.left) >= 4);
 });

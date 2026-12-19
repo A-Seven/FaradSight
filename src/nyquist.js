@@ -1,3 +1,5 @@
+import { clampTip } from './dom.js';
+
 function fmtTick(v, step) {
   if (v === 0) return '0';
   const a = Math.abs(v);
@@ -364,15 +366,9 @@ export function createChart(canvas, tip, opts) {
     tip.style.display = 'block';
     tip.textContent = (sp.dropped ? '离群点（识别时剔除）｜ ' : '')
       + 'f = ' + fTxt + ' ｜ Z′ = ' + p.zr.toPrecision(4) + ' ｜ −Z″ = ' + (-p.zi).toPrecision(4);
-    // 靠近右边/底边时翻到另一侧，提示框不越出画布
-    const cw = canvas.clientWidth || 0;
-    const ch = canvas.clientHeight || 0;
-    const tw = tip.offsetWidth || 0;
-    const th = tip.offsetHeight || 0;
-    const left = sp.x + 14 + tw > cw - 6 ? sp.x - 14 - tw : sp.x + 14;
-    const top = sp.y + th > ch - 6 ? sp.y - th - 6 : sp.y - 10;
-    tip.style.left = Math.max(4, left) + 'px';
-    tip.style.top = Math.max(4, top) + 'px';
+    tip.style.left = Math.round(sp.x + 14) + 'px';
+    tip.style.top = Math.round(sp.y - 10) + 'px';
+    clampTip(tip, canvas);
   }
 
   function zoomRect(d) {

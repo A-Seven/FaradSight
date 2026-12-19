@@ -2,6 +2,7 @@
 // 换向用滞回判据（回退超过量程的 2% 才算），避免把 E 的抖动当成换向。
 import { niceTicks, fmtTick } from './axis.js';
 import { pickScale, fmtScaled } from './cor.js';
+import { clampTip } from './dom.js';
 
 export function splitSweeps(rows, hystFrac) {
   const pts = (rows || []).filter((r) => Number.isFinite(r.e) && Number.isFinite(r.t));
@@ -392,6 +393,7 @@ export function createCvChart(canvas, tip, opts) {
       + fmtScaled(best.p.i, plot.k) + ' ' + scale.prefix + unitBase;
     tip.style.left = Math.round(px + 8) + 'px';
     tip.style.top = Math.round(py - 12) + 'px';
+    clampTip(tip, canvas);
   });
 
   canvas.addEventListener('mouseleave', function () {

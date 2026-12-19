@@ -1,6 +1,7 @@
 // Bode 视图：|Z|–f、−φ–f、残差–f 三块，共用一条对数频率轴。
 // 目的是诊断：频率轴显式展开，高频的小结构（Nyquist 上只有几个像素）在这里按 decade 均匀分到宽度。
 import { niceTicks, fmtTick, fmtLogLabel } from './axis.js';
+import { clampTip } from './dom.js';
 
 export function createBodeChart(canvas, tip, opts) {
   const o = opts || {};
@@ -270,6 +271,7 @@ export function createBodeChart(canvas, tip, opts) {
       + ' Ω · −φ = ' + pha(p).toFixed(1) + '°';
     tip.style.left = Math.round(px + 8) + 'px';
     tip.style.top = Math.round(plot.panels[0].y + 10) + 'px';
+    clampTip(tip, canvas);
   });
 
   canvas.addEventListener('mouseleave', () => {

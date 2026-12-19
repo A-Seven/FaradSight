@@ -91,8 +91,9 @@ export function parseCorrWare(text) {
   };
 }
 
-// 恒电位极化：I0 取第一个采样点，Iss 取最后 frac 段的均值；
-// drift 是「末 frac 段均值」相对「再往前 frac 段均值」的变化，用来看有没有到稳态。
+// 恒电位极化：I0 可在前五个采样点中选（默认第 1 点），Iss 取最后 frac 段的均值；
+// drift 是「末 frac 段均值」相对「再往前 frac 段均值」的变化；tailTrend 是末段窗口内的线性趋势，
+// 两者都不过阈值才算末段已经趋平。
 export function analyzePolarization(rows, opts) {
   const o = opts || {};
   const frac = o.windowFrac > 0 && o.windowFrac < 0.5 ? o.windowFrac : 0.1;
@@ -107,7 +108,14 @@ export function analyzePolarization(rows, opts) {
   const dur = tEnd - t0;
   if (!(dur > 0)) return { ok: false, error: '时间列没有跨度，判断不了稳态' };
 
-  const i0 = pts[0].i;
+  // 第一个点可能还在切换瞬态里：I0 给出前五个候选点，默认取第 1 点。
+  const i0Candidates = pts.slice(0, Math.min(5, pts.length)).map((p, index) => ({
+    index, t: p.t, i: p.i,
+  }));
+  const req = Number.isInteger(o.i0Index) ? o.i0Index : 0;
+  const i0Index = Math.max(0, Math.min(i0Candidates.length - 1, req));
+  const i0 = i0Candidates[i0Index].i;
+  const i0At = i0Candidates[i0Index].t;
   const from = tEnd - dur * frac;
   const tail = pts.filter((p) => p.t >= from);
   if (tail.length < 3) return { ok: false, error: '末尾窗口内点数太少' };
@@ -117,6 +125,31 @@ export function analyzePolarization(rows, opts) {
   const prev = pts.filter((p) => p.t >= prevFrom && p.t < from);
   const prevMean = prev.length ? mean(prev.map((p) => p.i)) : iss;
   const drift = Math.abs(iss) > 0 ? (iss - prevMean) / Math.abs(iss) : 0;
+
+  // 末段窗口内的最小二乘趋势（换算成窗口两端的相对变化）：
+  // 只看前后窗均值可能漏掉末段内部仍在缓慢漂移的情况。
+  let tailTrend = 0;
+  if (tail.length >= 2) {
+    let sx = 0;
+    let sy = 0;
+    for (const p of tail) {
+      sx += p.t;
+      sy += p.i;
+    }
+    const mx = sx / tail.length;
+    const my = sy / tail.length;
+    let sxx = 0;
+    let sxy = 0;
+    for (const p of tail) {
+      const dx = p.t - mx;
+      sxx += dx * dx;
+      sxy += dx * (p.i - my);
+    }
+    const slope = sxx > 0 ? sxy / sxx : 0;
+    tailTrend = Math.abs(iss) > 0 ? slope * (tEnd - from) / Math.abs(iss) : 0;
+  }
+  const tailFlat = Math.abs(tailTrend) <= STEADY_DRIFT;
+  const steady = Math.abs(drift) <= STEADY_DRIFT && tailFlat;
 
   const delta = i0 - iss;
   let t90 = null;
@@ -137,16 +170,36 @@ export function analyzePolarization(rows, opts) {
     tEnd,
     dur,
     i0,
-    i0At: pts[0].t,
+    i0At,
+    i0Index,
+    i0Candidates,
     iss,
     ratio: i0 !== 0 ? iss / i0 : NaN,
     drift,
+    tailTrend,
+    tailFlat,
     t90,
-    steady: Math.abs(drift) <= STEADY_DRIFT,
+    steady,
     window: { from, to: tEnd, frac },
   };
 }
 
+// 极化电流单位换算：按文件 Surface Area 在 A 与 A/cm² 之间切换。
+// 缺面积 / 面积 ≤0 / 原始单位不认识时保持原单位，不做换算。
+export function polarUnitScale(meta, displayUnit) {
+  const native = meta && meta.unit ? meta.unit : 'A';
+  const area = Number(meta && meta.area);
+  const known = native === 'A' || native === 'A/cm²';
+  const canConvert = known && Number.isFinite(area) && area > 0;
+  const want = displayUnit === 'A' || displayUnit === 'A/cm²' ? displayUnit : native;
+  const unit = canConvert ? want : native;
+  let factor = 1;
+  if (canConvert && unit !== native) {
+    if (native === 'A' && unit === 'A/cm²') factor = 1 / area;
+    else if (native === 'A/cm²' && unit === 'A') factor = area;
+  }
+  return { unit, factor, native, canConvert };
+}
 // 电流量级的显示单位：100 µA 以下用 µA，100 mA 以下用 mA
 export function pickScale(maxAbs) {
   const a = Math.abs(maxAbs) || 0;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isCorrWare, parseCorrWare, analyzePolarization, pickScale, fmtScaled,
+  isCorrWare, parseCorrWare, analyzePolarization, polarUnitScale, pickScale, fmtScaled,
 } from '../src/cor.js';
 
 // 合成一条恒电位极化：i = Iss + A·exp(−t/τ)，E 固定在 0.01 V
@@ -81,6 +81,36 @@ test('I₀ / Iss / 末段漂移 / ±10% 带宽', () => {
   assert.ok(Math.abs(a.ratio - 0.2) < 1e-3);
   assert.equal(a.steady, true);
   assert.ok(a.t90 > 3 && a.t90 < 4, 'τ=1.5 时 10% 带宽约在 3.5 s，实际 ' + a.t90);
+  assert.equal(a.i0Index, 0);
+  assert.equal(a.i0Candidates.length, 5);
+  assert.equal(a.tailFlat, true);
+});
+
+test('I₀ 备选前五个点，末段平缓需要窗内线性趋势也过关', () => {
+  const r = parseCorrWare(makeCor());
+  const a = analyzePolarization(r.rows, { i0Index: 2 });
+  assert.equal(a.ok, true);
+  assert.equal(a.i0Index, 2);
+  assert.equal(a.i0At, r.rows[2].t);
+  assert.ok(Math.abs(a.i0 - r.rows[2].i) < 1e-15);
+  assert.equal(a.steady, true);
+  const clamped = analyzePolarization(r.rows, { i0Index: 99 });
+  assert.equal(clamped.i0Index, 4);
+  const flat = [];
+  const drifting = [];
+  for (let k = 0; k <= 100; k++) {
+    flat.push({ t: k, i: 1e-5, e: 0.01 });
+    drifting.push({ t: k, i: 1e-5 * (1 + 0.3 * k / 100), e: 0.01 });
+  }
+  const f = analyzePolarization(flat);
+  assert.equal(f.ok, true);
+  assert.equal(f.tailFlat, true);
+  assert.equal(f.steady, true);
+  const d = analyzePolarization(drifting);
+  assert.equal(d.ok, true);
+  assert.equal(d.tailFlat, false);
+  assert.equal(d.steady, false);
+  assert.ok(Math.abs(d.tailTrend) > 0.02);
 });
 
 test('时间没有跨度时给错误而不是 NaN', () => {
@@ -89,6 +119,15 @@ test('时间没有跨度时给错误而不是 NaN', () => {
   const a = analyzePolarization(rows);
   assert.equal(a.ok, false);
   assert.match(a.error, /跨度/);
+});
+
+test('电流单位换算：按 Surface Area 在 A 与 A/cm² 之间切换', () => {
+  assert.deepEqual(polarUnitScale({ unit: 'A/cm²', area: 2 }, 'A'), { unit: 'A', factor: 2, native: 'A/cm²', canConvert: true });
+  assert.deepEqual(polarUnitScale({ unit: 'A/cm²', area: 2 }, 'A/cm²'), { unit: 'A/cm²', factor: 1, native: 'A/cm²', canConvert: true });
+  assert.deepEqual(polarUnitScale({ unit: 'A', area: 2 }, 'A/cm²'), { unit: 'A/cm²', factor: 0.5, native: 'A', canConvert: true });
+  assert.deepEqual(polarUnitScale({ unit: 'A', area: 2 }, 'A'), { unit: 'A', factor: 1, native: 'A', canConvert: true });
+  assert.deepEqual(polarUnitScale({ unit: 'A/cm²', area: 0 }, 'A'), { unit: 'A/cm²', factor: 1, native: 'A/cm²', canConvert: false });
+  assert.deepEqual(polarUnitScale({}, 'A'), { unit: 'A', factor: 1, native: 'A', canConvert: false });
 });
 
 test('电流显示单位：µA 量级自动放大', () => {

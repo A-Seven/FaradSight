@@ -1,6 +1,7 @@
 // 极化曲线（I–t）的轻量 Canvas 绘图。跟 Nyquist 图同一块画布、同一个提示层，
 // 但只做一屏到底：不做框选/滚轮缩放，数值靠悬停读。
 import { pickScale, fmtScaled } from './cor.js';
+import { clampTip } from './dom.js';
 
 function niceTicks(min, max, count) {
   const span = max - min;
@@ -258,6 +259,7 @@ export function createPolarChart(canvas, tip, opts) {
       + (Number.isFinite(r.e) ? ' · E = ' + r.e.toFixed(4) + ' V' : '');
     tip.style.left = Math.round(px + 8) + 'px';
     tip.style.top = Math.round(plot.Y(r.i) - 10) + 'px';
+    clampTip(tip, canvas);
   });
 
   canvas.addEventListener('mouseleave', function () {
