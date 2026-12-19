@@ -9,7 +9,7 @@ import { parseImpedanceText } from './import-format.js';
 import { deserialize, saveLocal, loadLocal, clearLocal, downloadJSON, downloadText, DEFAULT_SWEEP } from './store.js';
 import { buildEcm, toCanvasTree } from './ecm-library.js';
 import { identifyAsync } from './identify.js';
-import { setValues } from './fit.js';
+import { fitModel, setValues } from './fit.js';
 import { buildFitText } from './export-fit.js';
 import { parseCorrWare, isCorrWare, analyzePolarization, pickScale, fmtScaled } from './cor.js';
 import { createPolarChart } from './polar-view.js';
@@ -18,6 +18,7 @@ import { analyzeCyclicVoltammetry, looksLikeCv, createCvChart } from './cv.js';
 import { $, el } from './dom.js';
 import { createHistory } from './history.js';
 import { createIdentifyView } from './identify-view.js';
+import { createFitView } from './fit-view.js';
 import { readTextFile } from './files.js';
 import { notice } from './notices.js';
 import { isChiText, parseChiText } from './chi-text.js';
@@ -194,10 +195,12 @@ function redrawOnly() {
 function renderCircuitView() {
   renderCircuit($('circuit-host'), state.circuit, state.selectedId, {
     select(id) {
+      fitView.close();
       state.selectedId = id;
       renderAll();
     },
     edit(id) {
+      fitView.close();
       state.selectedId = id;
       renderAll();
       focusFirstParam();
@@ -638,6 +641,11 @@ function setMode(next) {
   const idBtn = $('btn-identify');
   idBtn.disabled = mode !== 'imp';
   idBtn.title = mode === 'imp' ? '' : '识别电路需要阻抗谱';
+  const fitBtn = $('btn-fit-current');
+  if (fitBtn) {
+    fitBtn.disabled = mode !== 'imp';
+    fitBtn.title = mode === 'imp' ? '' : '拟合当前电路需要阻抗谱视图';
+  }
   const hint = $('chart-hint');
   if (hint) {
     hint.textContent = mode === 'pol'
@@ -649,6 +657,7 @@ function setMode(next) {
           : '拖动框选放大 · 滚轮缩放 · 中键拖动平移 · 双击复位';
   }
   identifyView.close();
+  fitView.close();
   renderAll();
 }
 
@@ -754,6 +763,7 @@ function applySweep() {
 /* ── 反推电路：候选库拟合 → 排名 → 点一行装到画布 ── */
 
 let identifyBusy = false;
+let fitBusy = false;
 
 const identifyView = createIdentifyView({
   isBusy: () => identifyBusy,
@@ -767,6 +777,11 @@ const identifyView = createIdentifyView({
     commit();
   },
   onRestore(idxs) { restoreDropped(idxs); },
+});
+
+const fitView = createFitView({
+  isBusy: () => fitBusy,
+  onFit(constraints) { return runCurrentFit(constraints); },
 });
 
 // 恢复被剔除的点：记下下标，下一次识别时强制保留；面板和图上的标记一起清掉
@@ -790,6 +805,7 @@ async function runIdentify() {
     return;
   }
 
+  fitView.close();
   identifyView.open();
 
   const btn = $('btn-identify');
@@ -832,6 +848,56 @@ async function runIdentify() {
   redrawOnly();
 }
 
+function measurementPoints() {
+  const all = ((state.overlay && state.overlay.points) || []).filter(
+    (p) => Number.isFinite(p.f) && Number.isFinite(p.zr) && Number.isFinite(p.zi),
+  );
+  const dropped = new Set(state.identifyDropped || []);
+  return { all, used: all.filter((p) => !dropped.has(p)) };
+}
+
+function openCurrentFit() {
+  const { all, used } = measurementPoints();
+  if (used.length < 2) {
+    notice('拟合当前电路需要至少 2 个带频率的实测点，先导入实测数据。', { kind: 'warn' });
+    return;
+  }
+  const issues = validate(state.circuit);
+  if (issues.errors.length) {
+    notice('电路有错误，不能拟合：' + issues.errors[0], { kind: 'warn' });
+    return;
+  }
+  identifyView.close();
+  const rsMax = Math.max(Math.min(...used.map((p) => p.zr)), 1e-9);
+  fitView.open(state.circuit, { count: used.length, dropped: all.length - used.length, rsMax });
+}
+
+function runCurrentFit({ values, fixed, limits }) {
+  const { used } = measurementPoints();
+  if (used.length < 2) throw new Error('需要至少 2 个有效实测点');
+  const issues = validate(state.circuit);
+  if (issues.errors.length) throw new Error(issues.errors[0]);
+  const freqs = used.map((p) => p.f);
+  const data = used.map((p) => ({ zr: p.zr, zi: p.zi }));
+  const reMin = Math.max(Math.min(...used.map((p) => p.zr)), 1e-9);
+  const tree = cloneTree(state.circuit);
+  fitBusy = true;
+  let res;
+  try {
+    res = fitModel(tree, freqs, data, {
+      values, fixed, limits, cov: true,
+      bound: { Rs: { max: reMin } },
+    });
+  } finally {
+    fitBusy = false;
+  }
+  if (!res.ok) return res;
+  pushHistory();
+  state.circuit = tree;
+  commit();
+  return res;
+}
+
 function exportFitText() {
   const pts = ((state.overlay && state.overlay.points) || []).filter(
     (p) => Number.isFinite(p.f) && Number.isFinite(p.zr) && Number.isFinite(p.zi),
@@ -864,6 +930,7 @@ function exportFitText() {
 
 function bind() {
   $('btn-add').addEventListener('click', () => {
+    fitView.close();
     pushHistory();
     const neu = createElement(state.circuit, 'R');
     state.circuit.children.push(neu);
@@ -880,6 +947,7 @@ function bind() {
   });
   $('btn-data').addEventListener('click', () => $('file-data').click());
   $('btn-identify').addEventListener('click', runIdentify);
+  $('btn-fit-current').addEventListener('click', openCurrentFit);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
   $('tab-imp').addEventListener('click', () => { if (state.mode !== 'imp') setMode('imp'); });
@@ -920,6 +988,7 @@ function bind() {
   $('file-data').addEventListener('change', async (ev) => {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
+    fitView.close();
     try {
       const text = await readTextFile(f);
       if (/\.cor$/i.test(f.name) || isCorrWare(text) || isChiText(text)) {
@@ -959,6 +1028,7 @@ function bind() {
   $('file-json').addEventListener('change', async (ev) => {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
+    fitView.close();
     try {
       const obj = JSON.parse(await readTextFile(f));
       const st = deserialize(obj);

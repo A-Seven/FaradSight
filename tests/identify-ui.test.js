@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { host, all, bootApp } from './dom-shim.mjs';
 import { parseImpedanceText } from '../src/import-format.js';
+import { evaluate, defaultCircuit } from '../src/circuit.js';
 
 test('识别电路：13 个模板排名 → 点一行把电路和参数装到画布', async () => {
   const app = await bootApp();
@@ -99,4 +100,41 @@ test('导出拟合 TXT：Blob 里带参数头和实测/拟合数据列', async (
     URL.createObjectURL = origCreateURL;
     URL.revokeObjectURL = origRevoke;
   }
+});
+
+test('拟合当前电路：打开面板、开始拟合、显示误差与相关、关闭', async () => {
+  const app = await bootApp();
+  const st = app.__getState();
+  st.circuit = defaultCircuit();
+  st.mode = 'imp';
+  st.selectedId = null;
+  const freqs = Array.from({ length: 25 }, (_, i) => 1e5 * Math.pow(10, -i / 8));
+  const zs = evaluate(st.circuit, freqs);
+  st.overlay = { name: 'synthetic.z', points: zs.map((p) => ({ f: p.f, zr: p.zr, zi: p.zi })), note: '' };
+  st.identifyDropped = [];
+  host('btn-fit-current').dispatch('click');
+  const panel = host('fit-panel');
+  assert.equal(panel.hidden, false, '点击后应打开拟合面板');
+  const grids = all(panel, (c) => c.className.split(' ').includes('fit-grid'));
+  assert.ok(grids.length >= 5, '应有表头和参数约束行');
+  const start = all(panel, (c) => c.tagName === 'BUTTON').find((b) => b.textContent === '开始拟合');
+  assert.ok(start, '应有开始拟合按钮');
+  start.dispatch('click');
+  const t0 = Date.now();
+  while (Date.now() - t0 < 3000) {
+    if (all(panel, (c) => c.className.split(' ').includes('fit-status')).length) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const status = all(panel, (c) => c.className.split(' ').includes('fit-status'));
+  assert.equal(status.length, 1, '应显示拟合完成');
+  assert.match(status[0].textContent, /归一化残差/);
+  const resRows = all(panel, (c) => c.className === 'fit-res-grid');
+  assert.ok(resRows.length >= 5, '应有参数结果行');
+  const allText = all(panel, () => true).map((c) => c.textContent).join(' ');
+  assert.match(allText, /±1σ/);
+  assert.match(allText, /强相关|没有 \|ρ\|/);
+  const close = all(panel, (c) => c.tagName === 'BUTTON').find((b) => b.textContent === '关闭');
+  assert.ok(close, '应有面板关闭按钮');
+  close.dispatch('click');
+  assert.equal(panel.hidden, true, '关闭后应隐藏');
 });

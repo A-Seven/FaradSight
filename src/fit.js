@@ -220,6 +220,15 @@ export function fitModel(tree, freqs, data, opts = {}) {
       if (b.min != null) s.min = Math.max(s.min, b.min);
     }
   }
+  // 当前电路拟合允许按参数下标单独收紧上下限（limits[i] = {min,max}）
+  if (Array.isArray(opts.limits)) {
+    for (let i = 0; i < specs.length; i++) {
+      const b = opts.limits[i];
+      if (!b) continue;
+      if (b.min != null) specs[i].min = Math.max(specs[i].min, b.min);
+      if (b.max != null) specs[i].max = Math.min(specs[i].max, b.max);
+    }
+  }
   specs.tree = tree;
   const k = specs.length;
   const n = data.length;
@@ -227,9 +236,10 @@ export function fitModel(tree, freqs, data, opts = {}) {
   // 前向差分 k 次残差求值，中心差分 2k 次。识别要跑一整库模板，这里直接省一半。
   const forward = opts.diff !== 'central';
   const h = opts.h || (forward ? 1e-6 : 1e-4);
-  const fail = (reason) => ({ ok: false, reason, specs, values: [], ssr: Infinity, rms: Infinity, chi2: Infinity, bic: Infinity, k, n, iters: 0 });
+  const fail = (reason) => ({ ok: false, reason, specs, values: [], ssr: Infinity, rms: Infinity, chi2: Infinity, bic: Infinity, stderr: [], corr: [], k, n, iters: 0 });
   if (k === 0) return fail('no-params');
   if (n < k) return fail('underdetermined');
+  if (specs.some((s) => !(s.max > s.min))) return fail('bad-bounds');
 
   // opts.fixed 里的参数不参与优化，钉在初值上（ZView 的 fix 功能）
   const fixed = new Set(opts.fixed || []);
@@ -289,9 +299,66 @@ export function fitModel(tree, freqs, data, opts = {}) {
     if (cur.ssr / (2 * n) < 1e-24) break;
   }
 
+  // 循环最后一步可能停在试探值上，先还原到 x 再读参数
+  cur = residual(x);
   const rms = Math.sqrt(cur.ssr / (2 * n));
+  // 协方差只在需要时算（识别跑 13 个模板，默认不算，不拖慢）
+  let stderr = [];
+  let corr = [];
+  if (opts.cov) {
+    stderr = new Array(k).fill(NaN);
+    corr = Array.from({ length: k }, () => new Array(k).fill(NaN));
+  }
+  if (opts.cov && isFinite(cur.ssr) && kFree > 0 && 2 * n > kFree) {
+    const J = jacobian(residual, x, 2 * n, h, forward ? cur.r : null);
+    cur = residual(x);
+    const JtJ = new Float64Array(kFree * kFree);
+    for (let a = 0; a < kFree; a++) {
+      for (let b = a; b < kFree; b++) {
+        let s = 0;
+        for (let i = 0; i < 2 * n; i++) s += J[i * kFree + a] * J[i * kFree + b];
+        JtJ[a * kFree + b] = s;
+        JtJ[b * kFree + a] = s;
+      }
+    }
+    const inv = [];
+    let okInv = true;
+    for (let c = 0; c < kFree; c++) {
+      const e = new Float64Array(kFree);
+      e[c] = 1;
+      const col = choleskySolve(JtJ, e, kFree);
+      if (!col) { okInv = false; break; }
+      inv.push(col);
+    }
+    if (okInv) {
+      const sigma2 = cur.ssr / (2 * n - kFree);
+      const deriv = free.map((fi) => {
+        const s = specs[fi];
+        const v = specs[fi].node.params[s.key];
+        const sp = span(s);
+        if (isFinite(sp.hi)) {
+          // fromX 是 lo + (hi-lo)*sigmoid(x)，对 x 求导
+          return Math.max(0, (v - sp.lo) * (sp.hi - v) / (sp.hi - sp.lo));
+        }
+        return v; // exp(x) 的导数就是自身
+      });
+      for (let a = 0; a < kFree; a++) {
+        const fi = free[a];
+        stderr[fi] = Math.abs(deriv[a]) * Math.sqrt(Math.max(0, inv[a][a] * sigma2));
+      }
+      for (let a = 0; a < kFree; a++) {
+        for (let b = 0; b < kFree; b++) {
+          const fi = free[a];
+          const fj = free[b];
+          const covp = inv[a][b] * sigma2 * deriv[a] * deriv[b];
+          const den = stderr[fi] * stderr[fj];
+          corr[fi][fj] = den > 0 ? Math.max(-1, Math.min(1, covp / den)) : NaN;
+        }
+      }
+    }
+  }
   const values = specs.map((s) => s.node.params[s.key]);
-  const kFree = free.length;
+  const kFreeCount = free.length;
   return {
     ok: isFinite(cur.ssr),
     reason: isFinite(cur.ssr) ? null : 'diverged',
@@ -299,10 +366,12 @@ export function fitModel(tree, freqs, data, opts = {}) {
     values,
     ssr: cur.ssr,
     rms,
-    chi2: kFree < 2 * n ? cur.ssr / (2 * n - kFree) : Infinity,
-    bic: bicOf(cur.ssr, n, kFree),
+    chi2: kFreeCount < 2 * n ? cur.ssr / (2 * n - kFreeCount) : Infinity,
+    bic: bicOf(cur.ssr, n, kFreeCount),
     degenerate: degenerateFlags(specs, values, data),
     atBound: boundFlags(specs, values),
+    stderr,
+    corr,
     k,
     n,
     iters,

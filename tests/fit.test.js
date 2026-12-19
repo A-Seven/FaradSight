@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEcm } from '../src/ecm-library.js';
 import { evaluate } from '../src/circuit.js';
-import { fitAuto, paramsOf, setValues } from '../src/fit.js';
+import { fitAuto, fitModel, paramsOf, setValues } from '../src/fit.js';
 import { buildFitText } from '../src/export-fit.js';
 import { parseImpedanceText } from '../src/import-format.js';
 
@@ -96,4 +96,30 @@ test('拟合文本导出：参数、实测/拟合列、剔除标记完整，且�
   assert.equal(back.points.length, 5);
   assert.ok(Math.abs(back.points[0].zr - points[0].zr) < 1e-6 * Math.abs(points[0].zr));
   assert.ok(Math.abs(back.points[0].zi - points[0].zi) < 1e-6 * Math.abs(points[0].zi));
+});
+
+test('当前电路拟合：固定参数、参数上下限、协方差与相关矩阵', () => {
+  const truth = [20, 2e-4, 0.82];
+  const data = noisy(synthetic('ecm13', truth), 0.002, 11);
+  const tree = buildEcm('ecm13');
+  setValues(tree, truth);
+  const r = fitModel(tree, FREQS, data, {
+    values: truth.slice(),
+    fixed: [0],
+    limits: [{}, {}, { max: 0.9 }],
+    cov: true,
+  });
+  assert.ok(r.ok, '拟合应成功');
+  assert.equal(r.values[0], 20, '固定参数不应被优化');
+  assert.ok(Number.isNaN(r.stderr[0]), '固定参数的误差应为 NaN');
+  assert.ok(Number.isFinite(r.stderr[1]) && r.stderr[1] > 0, '自由参数应有正误差');
+  assert.ok(Number.isFinite(r.stderr[2]) && r.stderr[2] > 0);
+  assert.equal(r.specs[2].max, 0.9, 'limits 应收紧 P 的上限');
+  assert.ok(r.values[2] <= 0.9);
+  assert.equal(r.corr.length, 3);
+  assert.ok(Math.abs(r.corr[1][1] - 1) < 1e-9, '相关系数对角线应为 1');
+  assert.ok(Math.abs(r.corr[1][2] - r.corr[2][1]) < 1e-12, '相关矩阵应对称');
+  const bad = fitModel(buildEcm('ecm13'), FREQS, data, { values: truth.slice(), limits: [{}, {}, { min: 1.2 }] });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, 'bad-bounds');
 });

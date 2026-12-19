@@ -20,7 +20,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 
 不要双击 `index.html`：ES modules 在 `file://` 下会被 CORS 拦掉，必须走 http。
 
-没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（68 条）。
+没有构建步骤，没有 npm 依赖。Node 只用来跑测试：`npm test`（70 条）。
 
 ## 用法
 
@@ -30,7 +30,8 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - 点图中元件 → 右侧改名称、类型、参数，每次改动曲线立刻重算；双击直接跳到输入框。
 - “串联 / 并联”四个按钮以选中元件为基准插入（ZView 语义：并联会包成组，串联父级里并联会加分支）。
 - 顶部“导入实测数据”支持 ZPlot `.z`（ZPLOT2 ASCII）、ZView `.txt`、CSV，或粘贴三列数字。
-- 顶部“识别电路”：拿导入的实测数据在 13 个候选等效电路里挑最可能的（归一化残差 + BIC 排序），点一行就把该电路和拟合出的参数装到画布；识别时剔除的离群点在图上标红，面板里可恢复。
+- 等效电路栏的“识别电路”：拿导入的实测数据在 13 个候选等效电路里挑最可能的（归一化残差 + BIC 排序），点一行就把该电路和拟合出的参数装到画布；识别时剔除的离群点在图上标红，面板里可恢复。
+- 等效电路栏的“拟合当前电路”：打开约束面板，可改各参数初值、勾“固定”、设上下限；拟合结果给出归一化残差、±1σ、95% CI、强相关（|ρ|≥0.7）以及“贴边界/退化/误差不可估”标记，结果可撤销。
 - 顶部“↶ 撤销 / ↷ 重做”（Ctrl+Z / Ctrl+Shift+Z）回退改参数、插入、删除和导入；连续打字只算一步。
 - 顶部页签 **Nyquist / Bode / 极化 I–t / CV**：阻抗三张图共用一套电路；导入 CorrWare `.cor` 时按数据自动进极化或 CV 视图；E、I 两列的文本导出（CHI 的 `Potential/V, Current/A`，或 VersaStudio 的 `Potential (V) / Current (A)`）也按内容自动分流；后者没有时间列，扫速显示为未知。
 - 右上「1:1 / 铺满」切换比例：宽屏默认 1:1（等比例），窄屏默认铺满；判断半圆形状前切回 1:1。
@@ -71,6 +72,7 @@ bash / macOS / WSL 用 `./start.sh`。也可以直接 `python -m http.server 300
 - `src/identify-view.js` 识别结果面板
 - `src/notices.js` 右上角非阻塞提示（替代 alert）
 - `src/ecm-library.js` 13 个候选等效电路模板
-- `src/fit.js` 非线性最小二乘（LM + BIC）
+- `src/fit.js` 非线性最小二乘（LM + BIC + 可选协方差/误差）
 - `src/identify.js` 跑候选库、排序、出结论句
+- `src/fit-view.js` 当前电路拟合面板（初值/固定/上下限 + 误差结果）
 - `src/export-fit.js` 拟合数据与参数导出为 TXT

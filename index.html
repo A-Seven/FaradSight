@@ -15,7 +15,6 @@
   </div>
   <div class="actions">
     <button id="btn-data" class="btn primary">导入实测数据</button>
-    <button id="btn-identify" class="btn">识别电路</button>
     <button id="btn-undo" class="btn ghost" title="撤销 (Ctrl+Z)" disabled>↶ 撤销</button>
     <button id="btn-redo" class="btn ghost" title="重做 (Ctrl+Shift+Z)" disabled>↷ 重做</button>
     <button id="btn-save" class="btn ghost">保存 JSON</button>
@@ -67,6 +66,8 @@
     <div class="panel-head">
       <h2>等效电路</h2>
       <div class="panel-tools">
+        <button id="btn-identify" class="btn small">识别电路</button>
+        <button id="btn-fit-current" class="btn small" title="用当前电路对实测数据做 LM 拟合，可固定参数或设上下限">拟合当前电路</button>
         <button id="btn-add" class="btn small">＋ 元件</button>
       </div>
     </div>
@@ -77,6 +78,7 @@
   <aside class="panel side">
     <div id="side-body" class="side-body"></div>
     <div id="identify-panel" class="identify-panel" hidden></div>
+    <div id="fit-panel" class="identify-panel fit-panel" hidden></div>
   </aside>
 </main>
 

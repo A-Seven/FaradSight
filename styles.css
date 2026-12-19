@@ -305,6 +305,54 @@ canvas#chart { width: 100%; height: 100%; display: block; border-radius: 8px; cu
   line-height: 1.65;
 }
 
+/* 当前电路拟合面板 */
+.fit-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.fit-grid {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) 100px 42px 68px 68px;
+  gap: 4px 6px;
+  align-items: center;
+}
+.fit-grid.head,
+.fit-res-grid.head {
+  color: var(--muted);
+  font-size: 11px;
+}
+.fit-pname {
+  font: 11.5px ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fit-grid input[type="text"] {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 5px;
+  font: 11.5px ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--ink);
+  background: #fff;
+}
+.fit-grid input[type="text"].bad { border-color: var(--danger); }
+.fit-check { display: flex; justify-content: center; }
+.fit-actions { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+.fit-result { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+.fit-res-grid {
+  display: grid;
+  grid-template-columns: minmax(86px, 1fr) minmax(0, 1.2fr) 78px 78px minmax(0, 1fr);
+  gap: 3px 6px;
+  align-items: center;
+  font-size: 11.5px;
+}
+.fit-res-grid .num { font: 11.5px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.fit-flag { color: var(--warn); font-size: 11px; }
+.fit-corr { margin: 0; color: #334155; font-size: 11.5px; line-height: 1.55; }
+
 @media (max-width: 1200px) {
   .layout {
     grid-template-columns: 1fr;
