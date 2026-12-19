@@ -309,6 +309,7 @@ export function fitModel(tree, freqs, data, opts = {}) {
     stderr = new Array(k).fill(NaN);
     corr = Array.from({ length: k }, () => new Array(k).fill(NaN));
   }
+  const kFree = kf;
   if (opts.cov && isFinite(cur.ssr) && kFree > 0 && 2 * n > kFree) {
     const J = jacobian(residual, x, 2 * n, h, forward ? cur.r : null);
     cur = residual(x);
